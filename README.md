@@ -28,4 +28,4 @@ workflow 使用宿主固定的 `chrono-judge-routes` 核对原始执行计划和
 
 交付证书按 registration 返回的有效输入标识核对摘要。无标识字段时核对端点摘要，标记为 `chrono-effective-input-identity/v2` 时核对标识、schema 和端点的联合摘要；未知标识报错。
 
-在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `python3 spec/query.py list judge-workflow` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
+在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `mise exec -- chrono-spec list judge-workflow` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
