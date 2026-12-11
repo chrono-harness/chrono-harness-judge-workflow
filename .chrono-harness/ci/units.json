@@ -90,6 +90,7 @@
       "workflow": ".chrono-harness/state/workflow/full-context.json"
     },
     "worktree_origin": {
+      "source": "github-branch-publication",
       "retained_inputs": ".chrono-harness/state/inputs/retained.json",
       "promotions": {
         "main": "dev"
