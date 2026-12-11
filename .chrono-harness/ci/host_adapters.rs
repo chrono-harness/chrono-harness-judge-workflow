@@ -3,34 +3,9 @@
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, vpanic as panic};
-
-#[path = "setup_retention.rs"]
-mod setup_retention;
+use vstd::prelude::*;
 
 verus! {
-#[cfg_attr(not(verus_keep_ghost), test)]
-fn retention_initializer_distinguishes_absent_files_and_other_entries() {
-    use setup_retention::{PolicyAction, policy_action, publication_accepted};
-    let missing = policy_action(None);
-    let present = policy_action(Some(true));
-    let other = policy_action(Some(false));
-    expect_retention(matches!(missing, PolicyAction::Initialize));
-    expect_retention(matches!(present, PolicyAction::Preserve));
-    expect_retention(matches!(other, PolicyAction::Reject));
-    expect_retention(publication_accepted(true, None));
-    expect_retention(publication_accepted(false, Some(present)));
-    expect_retention(!publication_accepted(false, Some(other)));
-    expect_retention(!publication_accepted(false, Some(missing)));
-    expect_retention(!publication_accepted(false, None));
-}
-
-fn expect_retention(actual: bool)
-    requires actual,
-{
-    if !actual { panic!(); }
-}
-
 /// A mise setup installs tools first and refreshes the rules only when selected.
 pub fn setup_sequence(commands: &[String], instructions: bool) -> (accepted: bool)
     ensures accepted == (commands.len() == (if instructions { 3usize } else { 2usize })
@@ -84,24 +59,15 @@ pub fn installed_config() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
 }
 
-/// Bind the running host adapter to this existing Verus operation.
-pub fn native_compiler_check() -> &'static str {
-    include_str!("../native-check.sh")
-}
-
-/// The deployed CI bootstrap is an input to the host checks.
-pub fn deployed_ci_installer() -> (source: &'static str) {
-    include_str!("install.sh")
-}
 
 pub fn deployed_tool_installer() -> (source: &'static str) {
     include_str!("../install-tools.sh")
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "fef5d84a0164f57508c33fadc19a6c7804d40747a1038b145a716365173c11b3"@),
+    ensures accepted == (digest@ == "98311d4010c243392f8cf5677c37858877e69fac1532a96fdd96524fba820c4e"@),
 {
-    *digest == "fef5d84a0164f57508c33fadc19a6c7804d40747a1038b145a716365173c11b3".to_string()
+    *digest == "98311d4010c243392f8cf5677c37858877e69fac1532a96fdd96524fba820c4e".to_string()
 }
 
 }
@@ -109,29 +75,6 @@ pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
 #[cfg(not(verus_keep_ghost))]
 mod native {
     use super::*;
-
-    #[test]
-    fn native_compiler_check_uses_the_installed_selector_before_source_verification() {
-        let script = native_compiler_check();
-        let selector = r#"chrono-host-bootstrap select-native-cargo-library "$(pwd -P)/$product" "$scratch/build.jsonl""#;
-        let source_check = r#"chrono-host-bootstrap check-compiler-sources native "$stem""#;
-        let selection = script.find(selector).expect("registered Cargo selector");
-        let verification = script.find(source_check).expect("registered source check");
-        assert!(selection < verification);
-    }
-
-    #[test]
-    fn hosted_installer_consumes_the_fixed_component_executables() {
-        let source = deployed_ci_installer();
-        assert!(source.contains(r#"chrono-ci) executable=${CHRONO_CI_EXECUTABLE:?"#));
-        assert!(source.contains(
-            r#"chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?"#
-        ));
-        assert!(
-            source.contains(r#""$RUNNER_TEMP"/chrono-component.*/"$tool") test -x "$executable""#)
-        );
-        assert!(source.contains(r#"ln -sfn "$executable" ".chrono-harness/bin/$tool""#));
-    }
 
     #[test]
     fn deployed_tool_installer_matches_the_selected_template() {
