@@ -99,9 +99,9 @@ pub fn deployed_tool_installer() -> (source: &'static str) {
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "bb099194a345ec9fea11237a0d0e8c75181b87a9206035f12aa553a7b0eee12b"@),
+    ensures accepted == (digest@ == "7bda35af29fc79fcd24b0fa9c83eaec611bf956739490001673dad480f5a3654"@),
 {
-    *digest == "bb099194a345ec9fea11237a0d0e8c75181b87a9206035f12aa553a7b0eee12b".to_string()
+    *digest == "7bda35af29fc79fcd24b0fa9c83eaec611bf956739490001673dad480f5a3654".to_string()
 }
 
 }
@@ -123,7 +123,9 @@ mod native {
     #[test]
     fn hosted_installer_consumes_the_fixed_component_executables() {
         let source = deployed_ci_installer();
-        assert!(source.contains(r#"chrono-ci) executable=${CHRONO_CI_EXECUTABLE:?"#));
+        assert!(!source.contains("chrono-ci) executable="));
+        assert!(source.lines().any(|line| line.starts_with("set -- ")
+            && line.split_whitespace().any(|tool| tool == "chrono-ci")));
         assert!(source.contains(
             r#"chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?"#
         ));
