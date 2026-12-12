@@ -208,6 +208,10 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
             "/detection/worktree_observation/origin/publication/source_ref",
             json!("feat/unrelated"),
         ),
+        (
+            "/detection/worktree_observation/origin/source_head",
+            json!("rebased-source"),
+        ),
     ] {
         let mut changed = report.clone();
         *changed.pointer_mut(path).unwrap() = other;
