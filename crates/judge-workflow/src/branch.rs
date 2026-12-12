@@ -428,7 +428,12 @@ pub(crate) fn with_reader(
     };
     let age = age_at(ctx, w, observed).map_err(|failure| failure.message)?;
     let boundaries: Vec<String> = reader.call(json!({"op":"shallow-boundaries"}))?;
-    let behind = history_distance(dev, candidate, fork, &boundaries, admission, |request| {
+    let origin = if round.published {
+        BranchHistoryOrigin::GitHubPublication(fork)
+    } else {
+        BranchHistoryOrigin::Worktree(fork)
+    };
+    let behind = history_distance(dev, candidate, origin, &boundaries, admission, |request| {
         reader.call(request)
     })?;
     let count = w["staleness"]["max_behind_commits"]
@@ -454,16 +459,28 @@ pub(crate) fn with_reader(
     Ok(state)
 }
 
+/// The original fork remains part of the ancestry proof for either source.
+#[derive(Clone, Copy)]
+#[cfg(not(verus_keep_ghost))]
+pub enum BranchHistoryOrigin<'a> {
+    Worktree(&'a str),
+    GitHubPublication(&'a str),
+}
+
 /// Count commits behind the accepted base using the registered Git session.
 #[cfg(not(verus_keep_ghost))]
 pub fn history_distance(
     dev: &str,
     candidate: &str,
-    fork: &str,
+    origin: BranchHistoryOrigin<'_>,
     boundaries: &[String],
     admission: Option<&Value>,
     mut query: impl FnMut(Value) -> Result<usize, String>,
 ) -> Result<usize, String> {
+    let (fork, freshness_tip) = match origin {
+        BranchHistoryOrigin::Worktree(fork) => (fork, fork),
+        BranchHistoryOrigin::GitHubPublication(fork) => (fork, candidate),
+    };
     let mut difference = |include: &str, exclude: &str| {
         query(json!({"op":"reachable-difference-count", "include":include, "exclude":exclude}))
     };
@@ -496,5 +513,5 @@ pub fn history_distance(
     } else {
         dev
     };
-    difference(freshness_base, fork)
+    difference(freshness_base, freshness_tip)
 }
