@@ -230,7 +230,7 @@
         "location": "lib/librustc_driver-97877d6cb8c2c408.dylib",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "length": 89385384,
@@ -240,7 +240,7 @@
         "id": "proof-verus-launcher",
         "location": ".chrono-harness/bin/verus",
         "presence": "present",
-        "sha256": "4d2e12162f1b1bb3e2c5875274f33a1e055249a344054fc6a2e322d7dcfb16e9"
+        "sha256": "f354b71ad913747eb83da0667957e92d406c9e8ad89e3de934403bf5702c49b3"
       },
       {
         "id": "chrono-host-bootstrap",
@@ -578,7 +578,7 @@
         "id": "rust-cargo",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "bin/cargo",
@@ -590,7 +590,7 @@
         "id": "rust-rustc",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "bin/rustc",
@@ -602,7 +602,7 @@
         "id": "rust-rustfmt",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "bin/rustfmt",
@@ -614,7 +614,7 @@
         "id": "rust-libaddr2line",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libaddr2line-e28209b8a8ba3cfb.rlib",
@@ -626,7 +626,7 @@
         "id": "rust-libadler2",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libadler2-575b9285f485d3d9.rlib",
@@ -638,7 +638,7 @@
         "id": "rust-liballoc",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/liballoc-bc8ce9c1c0b83126.rlib",
@@ -650,7 +650,7 @@
         "id": "rust-libcfg-if",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libcfg_if-f1c677317d5b2456.rlib",
@@ -662,7 +662,7 @@
         "id": "rust-libcompiler-builtins",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-7d3c5a9ad01e4f35.rlib",
@@ -674,7 +674,7 @@
         "id": "rust-libcore",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libcore-81b60a446afee569.rlib",
@@ -686,7 +686,7 @@
         "id": "rust-libgetopts",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libgetopts-c1e47806e916790d.rlib",
@@ -698,7 +698,7 @@
         "id": "rust-libgimli",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libgimli-70915ec665de4210.rlib",
@@ -710,7 +710,7 @@
         "id": "rust-libhashbrown",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libhashbrown-21ac44d49e472a93.rlib",
@@ -722,7 +722,7 @@
         "id": "rust-liblibc",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/liblibc-60a524a13f0a3ace.rlib",
@@ -734,7 +734,7 @@
         "id": "rust-libmemchr",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libmemchr-925849927dd568b0.rlib",
@@ -746,7 +746,7 @@
         "id": "rust-libminiz-oxide",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libminiz_oxide-adb338f0713f5ea4.rlib",
@@ -758,7 +758,7 @@
         "id": "rust-libobject",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libobject-f26ce6e2a0f5577b.rlib",
@@ -770,7 +770,7 @@
         "id": "rust-libpanic-unwind",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-e983150536004514.rlib",
@@ -782,7 +782,7 @@
         "id": "rust-libproc-macro",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libproc_macro-2922493a1400b197.rlib",
@@ -794,7 +794,7 @@
         "id": "rust-librustc-demangle",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/librustc_demangle-e0f543d666da7f25.rlib",
@@ -806,7 +806,7 @@
         "id": "rust-librustc-literal-escaper",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/librustc_literal_escaper-b5e7b90a4ccde8f5.rlib",
@@ -818,7 +818,7 @@
         "id": "rust-librustc-std-workspace-alloc",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_alloc-3ddfc72648a7b0ec.rlib",
@@ -830,7 +830,7 @@
         "id": "rust-librustc-std-workspace-core",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_core-4b0714c56eea4fd9.rlib",
@@ -842,7 +842,7 @@
         "id": "rust-librustc-std-workspace-std",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/librustc_std_workspace_std-b710344e617a9cea.rlib",
@@ -854,7 +854,7 @@
         "id": "rust-libstd",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libstd-3bb7ccccee13ac74.rlib",
@@ -866,7 +866,7 @@
         "id": "rust-libstd-detect",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libstd_detect-56e1ebc84b6b91be.rlib",
@@ -878,7 +878,7 @@
         "id": "rust-libtest",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libtest-8a659bd7ce308d7c.rlib",
@@ -890,7 +890,7 @@
         "id": "rust-libunwind",
         "relative_to_sysroot": {
           "tool": "verus",
-          "toolchain": "1.100.0-aarch64-apple-darwin",
+          "toolchain": "1.100.1-aarch64-apple-darwin",
           "target": "aarch64-apple-darwin"
         },
         "location": "lib/rustlib/aarch64-apple-darwin/lib/libunwind-4408af4fe84af0f4.rlib",
