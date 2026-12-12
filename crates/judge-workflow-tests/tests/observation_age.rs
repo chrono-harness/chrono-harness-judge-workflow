@@ -269,7 +269,7 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
 #[cfg(not(verus_keep_ghost))]
 #[test]
 fn branch_history_queries_compare_all_reachable_commits_on_the_registered_endpoints() {
-    use chrono_judge_workflow::history_distance;
+    use chrono_judge_workflow::{BranchHistoryOrigin, history_distance};
     // dev merged two parents after fork, candidate follows the left parent.
     let reachable = |tip: &str| -> Result<&[&str], String> {
         Ok(match tip {
@@ -277,6 +277,7 @@ fn branch_history_queries_compare_all_reachable_commits_on_the_registered_endpoi
             "fork" => &["old", "fork"],
             "left" => &["old", "fork", "left"],
             "candidate" => &["old", "fork", "left", "candidate"],
+            "merge" => &["old", "fork", "left", "right", "dev", "candidate", "merge"],
             "dev" => &["old", "fork", "left", "right", "dev"],
             "other" => &["other"],
             _ => return Err("missing fixed commit".into()),
@@ -288,18 +289,44 @@ fn branch_history_queries_compare_all_reachable_commits_on_the_registered_endpoi
         let exclude = reachable(request["exclude"].as_str().unwrap())?;
         Ok(include.iter().filter(|id| !exclude.contains(id)).count())
     };
-    let check = |fork, shallow: &[&str], accepted: Option<&str>| {
+    let distance = |candidate, origin, shallow: &[&str], accepted: Option<&str>| {
         let boundaries = shallow.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let admission = accepted.map(|base: &str| json!({"range":{"base":base}}));
         history_distance(
             "dev",
-            "candidate",
-            fork,
+            candidate,
+            origin,
             &boundaries,
             admission.as_ref(),
             query,
         )
     };
+    let check = |fork, shallow: &[&str], accepted| {
+        distance(
+            "candidate",
+            BranchHistoryOrigin::Worktree(fork),
+            shallow,
+            accepted,
+        )
+    };
+    let published = BranchHistoryOrigin::GitHubPublication("fork");
+    assert_eq!(distance("merge", published, &[], None), Ok(0));
+    assert_eq!(distance("candidate", published, &[], None), Ok(2));
+    assert_eq!(distance("candidate", published, &[], Some("left")), Ok(0));
+    assert_eq!(
+        distance("merge", published, &["left"], None).unwrap_err(),
+        "E_HISTORY_MISSING: truncated ancestry beyond fork"
+    );
+    assert_eq!(
+        distance(
+            "merge",
+            BranchHistoryOrigin::GitHubPublication("other"),
+            &[],
+            None
+        )
+        .unwrap_err(),
+        "E_BRANCH_CONTEXT: fork is not a common ancestor"
+    );
     assert_eq!(check("fork", &[], None), Ok(3));
     assert_eq!(
         check("fork", &["old", "fork", "other"], Some("left")),
