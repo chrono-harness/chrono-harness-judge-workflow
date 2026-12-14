@@ -58,7 +58,7 @@ impl From<String> for AgeFailure {
 }
 #[cfg(not(verus_keep_ghost))]
 fn observed_age(ctx: &Value, w: &Value) -> Result<time::Duration, AgeFailure> {
-    age_at(ctx, w, moment(ctx, "observed_at")?)
+    age_at(ctx, w, moment(ctx, "observed_at")?, None)
 }
 /// Check the local context producer's original timestamps with the same policy as the judge.
 #[cfg(not(verus_keep_ghost))]
@@ -85,21 +85,65 @@ pub fn current_observation_age(
     w: &Value,
     observation: &Value,
 ) -> Result<time::Duration, String> {
-    let nanos = observation["unix_timestamp_nanos"]
-        .as_str()
-        .ok_or("E_BRANCH_CONTEXT: current observation missing")?
-        .parse()
-        .map_err(|_| "E_BRANCH_CONTEXT: invalid current observation")?;
-    let current = OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|e| e.to_string())?;
-    let original = moment(ctx, "observed_at")?;
-    if !verified_branch::current_observation_allowed(nanos, original.unix_timestamp_nanos()) {
-        return Err("E_BRANCH_CONTEXT: current observation precedes original production".into());
-    }
-    age_at(ctx, w, current).map_err(|failure| failure.message)
+    NativeRound::default().current_age(ctx, w, observation)
 }
 #[cfg(not(verus_keep_ghost))]
-fn age_at(ctx: &Value, w: &Value, observed: OffsetDateTime) -> Result<time::Duration, AgeFailure> {
-    let age = observed - moment(ctx, "branch_started_at")?;
+impl NativeRound {
+    pub fn age(&self, ctx: &Value, w: &Value) -> Result<time::Duration, String> {
+        let range = self.landing.as_ref().map_or(ctx, |pr| &pr["range"]);
+        age_at(ctx, w, moment(range, "observed_at")?, self.head_time)
+            .map_err(|failure| failure.message)
+    }
+
+    pub(crate) fn from_producer(branch: &Value, ctx: &Value) -> Result<Self, String> {
+        let published = branch["source"] == "github-branch-publication";
+        let push = branch.get("head_publication");
+        if push != ctx["github_branch_publication"].get("head_publication")
+            || (push.is_some() && !published)
+        {
+            return Err("producer head publication differs".into());
+        }
+        Ok(Self {
+            published,
+            landing: None,
+            head_time: push.map(|v| moment(v, "published_at")).transpose()?,
+        })
+    }
+
+    pub(crate) fn current_age(
+        &self,
+        ctx: &Value,
+        w: &Value,
+        observation: &Value,
+    ) -> Result<time::Duration, String> {
+        let nanos = observation["unix_timestamp_nanos"]
+            .as_str()
+            .ok_or("E_BRANCH_CONTEXT: current observation missing")?
+            .parse()
+            .map_err(|_| "E_BRANCH_CONTEXT: invalid current observation")?;
+        let current =
+            OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|e| e.to_string())?;
+        let original = moment(ctx, "observed_at")?;
+        if !verified_branch::current_observation_allowed(nanos, original.unix_timestamp_nanos()) {
+            return Err(
+                "E_BRANCH_CONTEXT: current observation precedes original production".into(),
+            );
+        }
+        age_at(ctx, w, current, self.head_time).map_err(|failure| failure.message)
+    }
+}
+#[cfg(not(verus_keep_ghost))]
+fn age_at(
+    ctx: &Value,
+    w: &Value,
+    observed: OffsetDateTime,
+    head_time: Option<OffsetDateTime>,
+) -> Result<time::Duration, AgeFailure> {
+    let age = observed
+        - match head_time {
+            Some(time) => time,
+            None => moment(ctx, "branch_started_at")?,
+        };
     let age_ns = verified_branch::checked_age_ns(age.whole_nanoseconds()).map_err(|reason| {
         match reason {
             verified_branch::AgeError::Negative => "E_BRANCH_CONTEXT: negative age",
@@ -197,10 +241,11 @@ pub fn landed_admission(
 
 /// Evidence selected by the detector and replayed from the actual native run.
 #[cfg(not(verus_keep_ghost))]
-#[derive(Default)]
-pub(crate) struct NativeRound {
-    pub landing: Option<Value>,
-    pub published: bool,
+#[derive(Default, Debug)]
+pub struct NativeRound {
+    landing: Option<Value>,
+    published: bool,
+    head_time: Option<OffsetDateTime>,
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -211,7 +256,7 @@ pub fn published_round(
     report: &Value,
     payload: &Value,
     parents: &[String],
-) -> Result<(), String> {
+) -> Result<NativeRound, String> {
     let publication = &ctx["github_branch_publication"];
     let detection = &report["detection"];
     let run = &report["native_run"];
@@ -264,7 +309,11 @@ pub fn published_round(
                 .into(),
         );
     }
-    match (report["event"].as_str(), report["source"].as_str()) {
+    let mut round = NativeRound {
+        published: true,
+        ..Default::default()
+    };
+    let (head, range) = match (report["event"].as_str(), report["source"].as_str()) {
         (Some("pull_request"), Some("pr-workflow-merge-tree")) => {
             let pr = &payload["pull_request"];
             let [base, source] = parents else {
@@ -282,15 +331,42 @@ pub fn published_round(
             {
                 return Err(invalid.into());
             }
+            (&report["event_head"], ctx)
         }
         (Some("push"), Some("push-before-after")) => {
             let admission = landed_admission(ctx, digest, target, report, payload)?
                 .ok_or("E_BRANCH_CONTEXT: accepted published PR is missing from the landing")?;
             check_landed_parents(parents, ctx, &admission)?;
+            round.landing = Some(admission);
+            let original = &observation["pull_admission"];
+            (&original["head"], &original["range"])
         }
         _ => return Err(invalid.into()),
+    };
+    // The original branch remains the ancestry anchor. Only the detector's
+    // digest-bound push for this exact PR range can supply a later clock.
+    let Some(push) = publication.get("head_publication") else {
+        return Ok(round);
+    };
+    let time = moment(push, "published_at")?;
+    if publication["repository"] != publication["target_repository"]
+        || publication["target_commit"] != range["base"]
+        || ctx["fork_point"] != range["base"]
+        || push["head"] != *head
+        || push["head"] == publication["first_remote_commit"]
+        || push["activity"].as_u64().is_none_or(|id| id == 0)
+        || push["activity"] == publication["publication_activity"]
+        || push["activity"] == publication["target_activity"]
+        || !verified_branch::ordered_admission(
+            moment(ctx, "branch_started_at")?.unix_timestamp_nanos(),
+            time.unix_timestamp_nanos(),
+            moment(range, "observed_at")?.unix_timestamp_nanos(),
+        )
+    {
+        return Err("E_BRANCH_CONTEXT: head publication differs from the fixed PR range".into());
     }
-    Ok(())
+    round.head_time = Some(time);
+    Ok(round)
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -344,30 +420,31 @@ pub(crate) fn native_round(
     if evidence["event"] != report["event"] || evidence["source"] != report["source"] {
         return Err("E_BRANCH_CONTEXT: native event differs from its report".into());
     }
+    if published {
+        let parents: Vec<String> =
+            reader.call(json!({"op":"parents","commit":req.candidate.commit}))?;
+        return published_round(
+            ctx,
+            &req.context.sha256,
+            target,
+            &report,
+            &payload,
+            &parents,
+        );
+    }
     let admission = if landing {
         landed_admission(ctx, &req.context.sha256, target, &report, &payload)?
     } else {
         None
     };
-    if published || admission.is_some() {
+    if let Some(admission) = &admission {
         let parents: Vec<String> =
             reader.call(json!({"op":"parents","commit":req.candidate.commit}))?;
-        if published {
-            published_round(
-                ctx,
-                &req.context.sha256,
-                target,
-                &report,
-                &payload,
-                &parents,
-            )?;
-        } else if let Some(admission) = &admission {
-            check_landed_parents(&parents, ctx, admission)?;
-        }
+        check_landed_parents(&parents, ctx, admission)?;
     }
     Ok(NativeRound {
         landing: admission,
-        published,
+        ..Default::default()
     })
 }
 
@@ -422,11 +499,7 @@ pub(crate) fn with_reader(
         SourceKind::Feature => "feature",
         SourceKind::Integration => "integration",
     };
-    let observed = match admission {
-        Some(pr) => moment(&pr["range"], "observed_at")?,
-        None => moment(ctx, "observed_at")?,
-    };
-    let age = age_at(ctx, w, observed).map_err(|failure| failure.message)?;
+    let age = round.age(ctx, w)?;
     let boundaries: Vec<String> = reader.call(json!({"op":"shallow-boundaries"}))?;
     let origin = if round.published {
         BranchHistoryOrigin::GitHubPublication(fork)
@@ -452,6 +525,10 @@ pub(crate) fn with_reader(
     let mut state = json!({"kind":kind_name,"branch_ref":source,"fork_point":fork,"behind_commits":behind,"age_seconds":age.as_seconds_f64(),"branch_started_at":ctx["branch_started_at"],"observed_at":ctx["observed_at"]});
     if round.published {
         state["source"] = json!("github-branch-publication");
+        if round.head_time.is_some() {
+            state["head_publication"] =
+                ctx["github_branch_publication"]["head_publication"].clone();
+        }
     }
     if let Some(pr) = admission {
         state["pull_admission"] = pr.clone();

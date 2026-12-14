@@ -4,6 +4,41 @@
   "status": "active",
   "files": [
     {
+      "path": ".chrono-harness/ci/native-check.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:check.sh"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:.chrono-harness/native-check.sh"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/criterion-bindings.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "spec/catalog.json",
       "owner": "host",
       "surface": "documentation",
@@ -110,6 +145,14 @@
         {
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:check.sh"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "file:.github/workflows/check.yml"
         }
       ],
       "verification": {
@@ -120,6 +163,58 @@
             "operation": "verify.host-adapters"
           }
         ]
+      }
+    },
+    {
+      "path": ".chrono-harness/ci/component.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.chrono-harness/ci/install.sh"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/ci/seeds/chrono-host-bootstrap-linux-x86_64",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.chrono-harness/ci/install.sh"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/ci/seeds/chrono-host-bootstrap-macos-aarch64",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "file:.chrono-harness/ci/install.sh"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
@@ -161,6 +256,70 @@
     },
     {
       "path": ".chrono-harness/config.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/installer/chrono-distribution-linux-aarch64",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/installer/chrono-distribution-linux-x86_64",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/installer/chrono-distribution-macos-aarch64",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/installer/request.json",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -246,22 +405,6 @@
     },
     {
       "path": ".chrono-harness/judges-macos-aarch64.json",
-      "owner": "host",
-      "surface": "judge-policy",
-      "cost": "unmeasured",
-      "edges": [
-        {
-          "kind": "test-execution",
-          "to": "test:judge-workflow-tests"
-        }
-      ],
-      "verification": {
-        "role": "data",
-        "roots": []
-      }
-    },
-    {
-      "path": ".chrono-harness/config-macos-aarch64-workstation.json",
       "owner": "host",
       "surface": "judge-policy",
       "cost": "unmeasured",
@@ -593,8 +736,13 @@
         }
       ],
       "verification": {
-        "role": "data",
-        "roots": []
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-workflow-tests/tests/verified_branch.rs",
+            "operation": "verify.judge-workflow-tests"
+          }
+        ]
       }
     },
     {
@@ -648,7 +796,16 @@
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": ".chrono-harness/ci/host_adapters.rs",
+            "operation": "verify.host-adapters"
+          }
+        ]
+      }
     },
     {
       "path": "crates/judge-workflow-tests/Cargo.lock",
@@ -1542,11 +1699,6 @@
     },
     {
       "kind": "runtime-input",
-      "from": "input:git-executable",
-      "to": "operation:validate.delta"
-    },
-    {
-      "kind": "runtime-input",
       "from": "environment:CHRONO_CHECK_SOURCE",
       "to": "operation:validate.delta"
     },
@@ -1578,11 +1730,6 @@
     {
       "kind": "runtime-input",
       "from": "tool:git",
-      "to": "operation:prepare.check.local"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:git-executable",
       "to": "operation:prepare.check.local"
     },
     {
@@ -1638,11 +1785,6 @@
     {
       "kind": "runtime-input",
       "from": "tool:git",
-      "to": "operation:prepare.check.ci"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:git-executable",
       "to": "operation:prepare.check.ci"
     },
     {
@@ -1712,6 +1854,11 @@
     },
     {
       "kind": "runtime-input",
+      "from": "input:proof-verus-launcher",
+      "to": "project:judge-workflow"
+    },
+    {
+      "kind": "runtime-input",
       "from": "environment:PATH",
       "to": "project:judge-workflow"
     },
@@ -1723,56 +1870,6 @@
     {
       "kind": "runtime-input",
       "from": "environment:RUSTUP_TOOLCHAIN",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-backend",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-solver",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-vstd-proof",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-vstd-rlib",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-builtin-rlib",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-builtin-macros",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-state-machine-macros",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-verifier-driver",
-      "to": "project:judge-workflow"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:proof-verus-launcher",
       "to": "project:judge-workflow"
     },
     {
@@ -1782,6 +1879,11 @@
     },
     {
       "kind": "runtime-input",
+      "from": "input:proof-verus-launcher",
+      "to": "project:judge-workflow-tests"
+    },
+    {
+      "kind": "runtime-input",
       "from": "environment:PATH",
       "to": "project:judge-workflow-tests"
     },
@@ -1793,56 +1895,6 @@
     {
       "kind": "runtime-input",
       "from": "environment:RUSTUP_TOOLCHAIN",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-backend",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-solver",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-vstd-proof",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-vstd-rlib",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-builtin-rlib",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-builtin-macros",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:verus-state-machine-macros",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-verifier-driver",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:proof-verus-launcher",
       "to": "project:judge-workflow-tests"
     },
     {
@@ -1911,156 +1963,6 @@
       "to": "project:judge-workflow-tests"
     },
     {
-      "kind": "runtime-input",
-      "from": "input:rust-cargo",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-rustc",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-rustfmt",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libaddr2line",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libadler2",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-liballoc",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libcfg-if",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libcompiler-builtins",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libcore",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libgetopts",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libgimli",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libhashbrown",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-liblibc",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libmemchr",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libminiz-oxide",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libobject",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libpanic-unwind",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libproc-macro",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-librustc-demangle",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-librustc-literal-escaper",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-librustc-std-workspace-alloc",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-librustc-std-workspace-core",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-librustc-std-workspace-std",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libstd",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libstd-detect",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libtest",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:rust-libunwind",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:native-bin-bash",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:native-usr-bin-ar",
-      "to": "project:judge-workflow-tests"
-    },
-    {
-      "kind": "runtime-input",
-      "from": "input:native-usr-bin-cc",
-      "to": "project:judge-workflow-tests"
-    },
-    {
       "kind": "test-execution",
       "from": "project:judge-workflow",
       "to": "test:judge-workflow-tests"
@@ -2109,76 +2011,6 @@
         "edges": [
           {
             "kind": "runtime-input",
-            "from": "input:native-lib-x86-64-linux-gnu-libc-so-6",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-lib-x86-64-linux-gnu-libm-so-6",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-lib-x86-64-linux-gnu-libmvec-so-1",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-lib64-ld-linux-x86-64-so-2",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-bin-as",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-bin-bash",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-bin-ld",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-gcc-x86-64-linux-gnu-13-crtbegins-o",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-gcc-x86-64-linux-gnu-13-crtends-o",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-x86-64-linux-gnu-scrt1-o",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-x86-64-linux-gnu-crti-o",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-x86-64-linux-gnu-crtn-o",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-lib-x86-64-linux-gnu-libgcc-s-so-1",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-usr-libexec-gcc-x86-64-linux-gnu-13-collect2",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
             "from": "environment:RUNNER_TEMP",
             "to": "operation:prepare.check.ci"
           }
@@ -2189,468 +2021,8 @@
         "edges": [
           {
             "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libsystem-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libiconv-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libm-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcache-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcommoncrypto-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcompiler_rt-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcopyfile-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcorecrypto-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libdispatch-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libdyld-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libkeymgr-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libmacho-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libquarantine-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libremovefile-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_asl-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_blocks-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_c-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_collections-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_configuration-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_containermanager-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_coreservices-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_darwin-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_darwindirectory-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_dnssd-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_eligibility-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_featureflags-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_info-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_kernel-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_m-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_malloc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_networkextension-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_notify-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_platform-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_pthread-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_sandbox-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_sanitizers-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_secinit-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_symptoms-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_trace-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libunwind-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libxpc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-16-4-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-ar",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-16-4-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-clang",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-16-4-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-ld",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
             "from": "environment:RUNNER_TEMP",
             "to": "operation:prepare.check.ci"
-          }
-        ]
-      },
-      {
-        "config": ".chrono-harness/config-macos-aarch64-workstation.json",
-        "edges": [
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libsystem-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libiconv-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-libm-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcache-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcommoncrypto-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcompiler_rt-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcopyfile-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libcorecrypto-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libdispatch-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libdyld-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libkeymgr-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libmacho-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libquarantine-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libremovefile-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_asl-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_blocks-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_c-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_collections-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_configuration-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_containermanager-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_coreservices-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_darwin-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_darwindirectory-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_dnssd-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_eligibility-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_featureflags-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_info-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_kernel-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_m-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_malloc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_networkextension-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_notify-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_platform-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_pthread-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_sandbox-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_sanitizers-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_secinit-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_symptoms-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_trace-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libsystem_trial-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libunwind-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:sdk-usr-lib-system-libxpc-tbd",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-ar",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-clang",
-            "to": "project:judge-workflow-tests"
-          },
-          {
-            "kind": "runtime-input",
-            "from": "input:native-applications-xcode-app-contents-developer-toolchains-xcodedefault-xctoolchain-usr-bin-ld",
-            "to": "project:judge-workflow-tests"
           }
         ]
       }

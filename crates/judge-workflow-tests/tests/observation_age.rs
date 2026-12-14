@@ -37,6 +37,17 @@ fn check(observed: &str, hours: Value) -> Result<(), (u8, String)> {
 #[cfg(not(verus_keep_ghost))]
 #[test]
 fn accepts_exact_boundary_and_reports_the_original_stale_age() {
+    let untrusted = json!({"branch_started_at":"2026-12-12T19:23:16Z",
+        "observed_at":"2026-12-14T15:29:58Z",
+        "github_branch_publication":{"head_publication":{"published_at":"2026-12-14T15:29:51Z"}}});
+    assert_eq!(
+        chrono_judge_workflow::observation_age(
+            &untrusted,
+            &json!({"staleness":{"max_age_hours":24}})
+        )
+        .unwrap_err(),
+        "E_BRANCH_STALE: age_ns=158802000000000"
+    );
     assert_eq!(check("2026-01-01T00:30:00Z", json!(0.5)), Ok(()));
     assert_eq!(
         check("2026-01-01T00:30:00.000000001Z", json!(0.5)),
@@ -173,9 +184,92 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
         "base":{"ref":"main","repo":{"full_name":target}},
         "head":{"ref":"feat/ordinary","repo":{"full_name":"writer/books"},"sha":"source"}}});
     let parents = ["base".to_string(), "source".to_string()];
+    // Digest-valid detector evidence must still describe this head and its original base.
+    let fixed = |change: &str, replacement: Value, landing: bool| {
+        let mut context = ctx.clone();
+        let mut input = report.clone();
+        let mut event = payload.clone();
+        context["fork_point"] = json!("base");
+        context["branch_started_at"] = json!("2026-11-30T06:53:18Z");
+        let branch = &mut context["github_branch_publication"];
+        branch["repository"] = json!(target);
+        branch["published_at"] = json!("2026-11-30T06:53:18Z");
+        branch["target_commit"] = json!("base");
+        branch["head_publication"] =
+            json!({"activity":3,"head":"source","published_at":"2026-12-02T02:59:53Z"});
+        *branch.pointer_mut(change).unwrap() = replacement;
+        let recorded = &mut input["detection"]["worktree_observation"]["origin"];
+        recorded["fork_point"] = json!("base");
+        recorded["branch_started_at"] = json!("2026-11-30T06:53:18Z");
+        recorded["publication"] = branch.clone();
+        recorded["source_context_sha256"] = json!(hex::encode(Sha256::digest(
+            serde_json::to_vec(branch).unwrap()
+        )));
+        event["pull_request"]["head"]["repo"]["full_name"] = json!(target);
+        if landing {
+            for (key, value) in [
+                ("event", "push"),
+                ("source", "push-before-after"),
+                ("event_head", "merge"),
+            ] {
+                input[key] = json!(value);
+                input["detection"][key] = json!(value);
+            }
+            input["detection"]["worktree_observation"]["pull_admission"] = json!({"head":"source",
+                "target_ref":"main","pull_number":3,"run":41,"attempt":1,
+                "range":{"base":"base","candidate":"pr-merge","observed_at":"2026-12-02T02:59:56Z"}});
+            event = json!({"repository":{"full_name":target},"ref":"refs/heads/main","before":"base",
+                "after":"merge","created":false,"deleted":false,"forced":false});
+        }
+        let policy = json!({"staleness":{"max_age_hours":24}});
+        published_round(&context, "ctx", "main", &input, &event, &parents)?.age(&context, &policy)
+    };
+    for landing in [false, true] {
+        let time = fixed("/head_publication/head", json!("source"), landing).unwrap();
+        assert_eq!(time.whole_seconds(), if landing { 3 } else { 7 });
+        for (path, bad) in [
+            ("/head_publication/head", json!("different")),
+            ("/head_publication/activity", json!(0)),
+            ("/head_publication/activity", json!(2)),
+            (
+                "/head_publication/published_at",
+                json!("2026-11-30T06:53:17Z"),
+            ),
+            (
+                "/head_publication/published_at",
+                json!("2026-12-02T03:00:01Z"),
+            ),
+            ("/target_commit", json!("older")),
+            ("/head_publication", Value::Null),
+        ] {
+            assert!(fixed(path, bad, landing).is_err(), "{path}");
+        }
+    }
+    assert!(
+        fixed(
+            "/head_publication/published_at",
+            json!("2026-12-02T02:59:57Z"),
+            true
+        )
+        .is_err()
+    );
+    let at = "/head_publication/published_at";
     assert_eq!(
-        published_round(&ctx, "ctx", "main", &report, &payload, &parents),
-        Ok(())
+        fixed(at, json!("2026-12-01T03:00:00Z"), false)
+            .unwrap()
+            .whole_hours(),
+        24
+    );
+    assert_eq!(
+        fixed(at, json!("2026-12-01T02:59:59.999999999Z"), false).unwrap_err(),
+        "E_BRANCH_STALE: age_ns=86400000000001"
+    );
+    let ordinary = published_round(&ctx, "ctx", "main", &report, &payload, &parents).unwrap();
+    assert_eq!(
+        ordinary
+            .age(&ctx, &json!({"staleness":{"max_age_hours":1}}))
+            .unwrap_err(),
+        "E_BRANCH_STALE: age_ns=7200000000000"
     );
     assert!(published_round(&ctx, "ctx", "other", &report, &payload, &parents).is_err());
     assert!(published_round(&ctx, "other", "main", &report, &payload, &parents).is_err());
@@ -207,6 +301,10 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
         (
             "/detection/worktree_observation/origin/publication/source_ref",
             json!("feat/unrelated"),
+        ),
+        (
+            "/detection/worktree_observation/origin/source_head",
+            json!("rebased-source"),
         ),
     ] {
         let mut changed = report.clone();
@@ -245,14 +343,8 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
     report["detection"]["worktree_observation"]["pull_admission"] = json!({"head":"source",
         "target_ref":"main","pull_number":3,"run":41,"attempt":1,
         "range":{"base":"base","candidate":"pr-merge","observed_at":"2026-12-02T02:00:00Z"}});
-    assert_eq!(
-        published_round(&ctx, "ctx", "main", &report, &pushed, &parents[..1]),
-        Ok(())
-    );
-    assert_eq!(
-        published_round(&ctx, "ctx", "main", &report, &pushed, &parents),
-        Ok(())
-    );
+    assert!(published_round(&ctx, "ctx", "main", &report, &pushed, &parents[..1]).is_ok());
+    assert!(published_round(&ctx, "ctx", "main", &report, &pushed, &parents).is_ok());
     assert!(
         published_round(
             &ctx,

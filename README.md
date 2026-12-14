@@ -16,6 +16,8 @@
 
 选择 CI 的 `full_contexts.worktree_origin.source = "github-branch-publication"` 时，宿主在 GitHub 生成的 PR 合并提交上执行集成检查。判官从原始事件和检测报告核对投稿仓库、分支、目标、运行和合并提交的两个父节点。目标分支的推送还需要已接纳 PR 的回执。输出保留实际投稿分支，并以 `branch.source = "github-branch-publication"` 标识该次检查。普通本地检出使用宿主登记的工作分支角色。两种来源都执行宿主登记的新鲜度与集成测试检查。
 
+选择支持 `github-fixed-head-publication` 的 [CI 检测器](https://github.com/chrono-harness/chrono-harness-ci/issues/388) 后，同仓 PR 在原目标和分叉点均等于受检基线时，可用检测记录中该 head 的推送时间计龄。判官核对活动、提交与时间顺序，输出保留 `branch_started_at` 和 `head_publication`。例如分支已发布 44 小时，最新提交推送仅 7 秒，年龄即 7 秒。超过宿主时限仍会被拒绝。落地用原 PR 观察时间复验。缺少该推送记录时仍用分支创建时间。
+
 完整工作流通过项目判官的公开命令解释执行结果和验证收集证据。宿主从 chrono-harness-judge-projects 安装支持 `read-results-v1` 和 `check-collection-v1` 的发行。宿主可以在 tools 登记内用 ID `chrono-judge-projects` 指定 program。使用默认项目判官的宿主直接复用其登记的可执行路径和摘要。两项登记都缺席时，查询使用登记的执行环境 PATH。普通结果和历史凭证均以项目判官输出的规范化结果计算摘要。单独的分支有效期查询可直接运行。
 
 workflow 使用宿主固定的 `chrono-judge-routes` 核对原始执行计划和操作回执。集成证据与交付复核都使用同一发行的 `check-plan-receipts-v1`、`plan-context-v1` 和 `collection-plan-v1`。计划顺序、回执匹配和参数展开由 routes 解释。workflow 核对交付上下文、测试完成情况、收集义务和原始报告，再产生工作流判定。

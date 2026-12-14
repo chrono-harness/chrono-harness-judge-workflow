@@ -151,7 +151,7 @@ fn evaluate(
         ) {
             return Err("E_BRANCH_CONTEXT: current observation context binding differs".into());
         }
-        let age = branch::current_observation_age(&ctx, &b.workflow, observation)?;
+        let age = round.current_age(&ctx, &b.workflow, observation)?;
         state["age_seconds"] = value!(age.as_seconds_f64());
         state["current_observation"] = observation.clone();
     }

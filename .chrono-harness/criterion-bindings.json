@@ -1,0 +1,77 @@
+[
+  {"requirement":"judge-workflow/branch-age-boundary","criterion":"05c94b2cfe24b30386ce5b953f53bfa7617cf223","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-boundary","criterion":"05c94b2cfe24b30386ce5b953f53bfa7617cf223","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-boundary","criterion":"05c94b2cfe24b30386ce5b953f53bfa7617cf223","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-boundary","criterion":"05c94b2cfe24b30386ce5b953f53bfa7617cf223","kind":"document","path":"README.md","owner":"host"},
+  {"requirement":"judge-workflow/branch-age-boundary","criterion":"05c94b2cfe24b30386ce5b953f53bfa7617cf223","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"7b99bf047a3cf966bc21950b3be559e494705095","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"7b99bf047a3cf966bc21950b3be559e494705095","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"7b99bf047a3cf966bc21950b3be559e494705095","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"7b99bf047a3cf966bc21950b3be559e494705095","kind":"document","path":"README.md","owner":"host"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"7b99bf047a3cf966bc21950b3be559e494705095","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"b6a8e15de9aaffe8515444d14eee7f5cd8761f20","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"b6a8e15de9aaffe8515444d14eee7f5cd8761f20","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"b6a8e15de9aaffe8515444d14eee7f5cd8761f20","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"b6a8e15de9aaffe8515444d14eee7f5cd8761f20","kind":"rule","rule":"candidate.landing","repository":"chrono-harness/chrono-harness-instructions","sha256":"0ce89f187d9741c1116199bcede21fe16c2267aad94d7f9584270ec22614f1c2"},
+
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"5957d49b51e735e7991d3c3d9064c6a32bfcb038","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"5957d49b51e735e7991d3c3d9064c6a32bfcb038","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"5957d49b51e735e7991d3c3d9064c6a32bfcb038","kind":"test","path":"crates/judge-workflow-tests/tests/verified_branch.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"5957d49b51e735e7991d3c3d9064c6a32bfcb038","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"5957d49b51e735e7991d3c3d9064c6a32bfcb038","kind":"rule","rule":"candidate.landing","repository":"chrono-harness/chrono-harness-instructions","sha256":"0ce89f187d9741c1116199bcede21fe16c2267aad94d7f9584270ec22614f1c2"},
+
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"f1fba04a4b21b2b78711ff531942fa553ea1d5f7","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"f1fba04a4b21b2b78711ff531942fa553ea1d5f7","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"f1fba04a4b21b2b78711ff531942fa553ea1d5f7","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-age-exceeded","criterion":"f1fba04a4b21b2b78711ff531942fa553ea1d5f7","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"source","path":"crates/judge-workflow/src/certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"test","path":"crates/judge-workflow-tests/tests/verified_certificate.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"proof","path":"crates/judge-workflow/src/verified_certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"test","path":"crates/judge-workflow-tests/tests/verified_branch.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"551ff26874e13806eddbcd4434cdf939eeec1844","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"2cd867e03f85b10d46d44ce3b7ea667bda0e418a","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"2cd867e03f85b10d46d44ce3b7ea667bda0e418a","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"2cd867e03f85b10d46d44ce3b7ea667bda0e418a","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"2cd867e03f85b10d46d44ce3b7ea667bda0e418a","kind":"rule","rule":"candidate.landing","repository":"chrono-harness/chrono-harness-instructions","sha256":"0ce89f187d9741c1116199bcede21fe16c2267aad94d7f9584270ec22614f1c2"},
+
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"dd0d2736949dacc38cac1bff5b5cd90041d977d7","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"dd0d2736949dacc38cac1bff5b5cd90041d977d7","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"dd0d2736949dacc38cac1bff5b5cd90041d977d7","kind":"proof","path":"crates/judge-workflow/src/verified_branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/branch-integration-evidence","criterion":"dd0d2736949dacc38cac1bff5b5cd90041d977d7","kind":"rule","rule":"candidate.landing","repository":"chrono-harness/chrono-harness-instructions","sha256":"0ce89f187d9741c1116199bcede21fe16c2267aad94d7f9584270ec22614f1c2"},
+
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"source","path":"crates/judge-workflow/src/certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"test","path":"crates/judge-workflow-tests/tests/verified_certificate.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"proof","path":"crates/judge-workflow/src/verified_certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"test","path":"crates/judge-workflow-tests/tests/verified_branch.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/engine-stability-impact","criterion":"2cce97014bb32c9e512e79073292e685d495a142","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/full-host-delivery-certificate","criterion":"99055f7e7b5cf8b35936d9f27f6adbe65c4e9e0b","kind":"source","path":"crates/judge-workflow/src/certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/full-host-delivery-certificate","criterion":"99055f7e7b5cf8b35936d9f27f6adbe65c4e9e0b","kind":"test","path":"crates/judge-workflow-tests/tests/verified_certificate.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/full-host-delivery-certificate","criterion":"99055f7e7b5cf8b35936d9f27f6adbe65c4e9e0b","kind":"proof","path":"crates/judge-workflow/src/verified_certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/full-host-delivery-certificate","criterion":"99055f7e7b5cf8b35936d9f27f6adbe65c4e9e0b","kind":"rule","rule":"candidate.landing","repository":"chrono-harness/chrono-harness-instructions","sha256":"0ce89f187d9741c1116199bcede21fe16c2267aad94d7f9584270ec22614f1c2"},
+
+  {"requirement":"judge-workflow/historical-profile-selection","criterion":"71d1753dc19b74865a3507895dbb540fd64e1788","kind":"source","path":"crates/judge-workflow/src/transition.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/historical-profile-selection","criterion":"71d1753dc19b74865a3507895dbb540fd64e1788","kind":"test","path":"crates/judge-workflow-tests/tests/verified_transition.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/historical-profile-selection","criterion":"71d1753dc19b74865a3507895dbb540fd64e1788","kind":"proof","path":"crates/judge-workflow/src/verified_transition.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/historical-profile-selection","criterion":"71d1753dc19b74865a3507895dbb540fd64e1788","kind":"rule","rule":"delta.candidate-judge","repository":"chrono-harness/chrono-harness-instructions","sha256":"fa922701c8fe3ba3b416528be8cdf084e31304cefeaaecc1ee8208c4c9de0e7f"},
+
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"source","path":"crates/judge-workflow/src/certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"test","path":"crates/judge-workflow-tests/tests/verified_certificate.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"proof","path":"crates/judge-workflow/src/verified_certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"test","path":"crates/judge-workflow-tests/tests/verified_branch.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/integration-identity-mismatch","criterion":"0feaeb2c93bfcf52d7ffe9ee4575ec0c0d313ee2","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"},
+
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"source","path":"crates/judge-workflow/src/certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"test","path":"crates/judge-workflow-tests/tests/verified_certificate.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"proof","path":"crates/judge-workflow/src/verified_certificate.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"test","path":"crates/judge-workflow-tests/tests/verified_branch.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/missing-integration","criterion":"db9df638c131fafdf30f1d57b8f4e04956b21aaf","kind":"rule","rule":"candidate.isolation","repository":"chrono-harness/chrono-harness-instructions","sha256":"94f3c2b65244ae14c74171be68e350f41f2bffa3f44688722f742ed21d01d5f3"}
+]

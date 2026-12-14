@@ -26,6 +26,7 @@
         "落后 4 个提交或年龄 25 小时均返回 E_BRANCH_STALE，按该宿主规则从最新 dev 重建并复验。",
         "原生目标合并推送从已登记的准备程序读取实际推送和成功 PR 的固定准入输入。落地按当前阈值重新计算原准入时的年龄，并核对原 PR 基线、共同分叉点及实际落地端点。",
         "已核验的 GitHub 发布以候选尚未包含的基线提交数判断落后。固定 PR 合并树含有整个基线时返回 0；推送检查按原 PR 基线与落地候选计算。分叉点始终参加共同祖先与浅历史检查。",
+        "选择固定提交发布来源时，只有同仓、原目标与分叉点均等于受检 PR 基线、检测摘要绑定该 head 的独立推送活动且时间在分支创建与 PR 观察之间，才按该次推送计龄。分支创建记录保持原值。活动冲突则拒绝，落地复验沿用原准入范围和时间。没有新活动证据时仍按创建计龄。",
         "原生来源缺失时仍使用工作树准入规则；不一致的来源应报告具体错误。其他落地、执行和证书义务继续按本次候选运行。"
       ],
       "requires": [
@@ -35,7 +36,8 @@
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162761854",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/108",
-        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/120"
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/120",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188"
       ]
     },
     {

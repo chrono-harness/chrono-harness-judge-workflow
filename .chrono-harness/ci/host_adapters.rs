@@ -85,8 +85,10 @@ pub fn installed_config() -> (s: &'static str) {
 }
 
 /// Bind the running host adapter to this existing Verus operation.
-pub fn native_compiler_check() -> &'static str {
-    include_str!("../native-check.sh")
+pub fn native_compiler_check() -> (&'static str, &'static str, &'static str) {
+    (include_str!("../../check.sh"),
+     include_str!("../native-check.sh"),
+     include_str!("native-check.json"))
 }
 
 /// The deployed CI bootstrap is an input to the host checks.
@@ -95,13 +97,13 @@ pub fn deployed_ci_installer() -> (source: &'static str) {
 }
 
 pub fn deployed_tool_installer() -> (source: &'static str) {
-    include_str!("../install-tools.sh")
+    concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"))
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "7bda35af29fc79fcd24b0fa9c83eaec611bf956739490001673dad480f5a3654"@),
+    ensures accepted == (digest@ == "b6558e0a8035c5b10264373d0089a44639276cbc6c5b8878290ae75e9212bcae"@),
 {
-    *digest == "7bda35af29fc79fcd24b0fa9c83eaec611bf956739490001673dad480f5a3654".to_string()
+    *digest == "b6558e0a8035c5b10264373d0089a44639276cbc6c5b8878290ae75e9212bcae".to_string()
 }
 
 }
@@ -112,27 +114,56 @@ mod native {
 
     #[test]
     fn native_compiler_check_uses_the_installed_selector_before_source_verification() {
-        let script = native_compiler_check();
-        let selector = r#"chrono-host-bootstrap select-native-cargo-library "$(pwd -P)/$product" "$scratch/build.jsonl""#;
-        let source_check = r#"chrono-host-bootstrap check-compiler-sources native "$stem""#;
-        let selection = script.find(selector).expect("registered Cargo selector");
-        let verification = script.find(source_check).expect("registered source check");
-        assert!(selection < verification);
+        let (entry, inner, declaration) = native_compiler_check();
+        assert!(entry.contains("component-check-v1"));
+        assert!(inner.contains("component-check-inner-v1"));
+        let request: serde_json::Value = serde_json::from_str(declaration).unwrap();
+        assert_eq!(request["product"], "crates/judge-workflow/Cargo.toml");
+        assert_eq!(request["inner"]["path"], ".chrono-harness/native-check.sh");
+        let sources: Vec<_> = request["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                "src/lib.rs",
+                "src/verified_branch.rs",
+                "src/verified_certificate.rs",
+                "src/verified_evidence.rs",
+                "src/verified_execution.rs",
+                "src/verified_response.rs",
+                "src/verified_transition.rs",
+                "src/branch.rs",
+                "src/certificate.rs",
+                "src/evidence.rs",
+                "src/transition.rs",
+                "src/registration.rs",
+                "src/routes.rs",
+                "src/projects.rs",
+            ]
+        );
     }
 
     #[test]
     fn hosted_installer_consumes_the_fixed_component_executables() {
         let source = deployed_ci_installer();
-        assert!(!source.contains("chrono-ci) executable="));
-        assert!(source.lines().any(|line| line.starts_with("set -- ")
-            && line.split_whitespace().any(|tool| tool == "chrono-ci")));
-        assert!(source.contains(
-            r#"chrono-host-bootstrap) executable=${CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE:?"#
-        ));
-        assert!(
-            source.contains(r#""$RUNNER_TEMP"/chrono-component.*/"$tool") test -x "$executable""#)
-        );
-        assert!(source.contains(r#"ln -sfn "$executable" ".chrono-harness/bin/$tool""#));
+        assert!(source.contains(r#"ci-install-component-v1 "$directory/component.json""#));
+        let request: serde_json::Value =
+            serde_json::from_str(include_str!("component.json")).unwrap();
+        let tools = request["tools"].as_array().unwrap();
+        for expected in [
+            "chrono-ci",
+            "chrono-host-bootstrap=CHRONO_CI_HOST_BOOTSTRAP_EXECUTABLE",
+        ] {
+            assert!(
+                tools.iter().any(|tool| tool.as_str() == Some(expected)),
+                "{expected}"
+            );
+        }
+        assert_eq!(request["replace_existing_query"], true);
     }
 
     #[test]
@@ -144,7 +175,7 @@ mod native {
             .collect::<String>();
         assert!(
             installer_digest_matches(&digest),
-            "install-tools.sh differs from the selected template"
+            "the launcher or its request differs from the selected host installation"
         );
     }
 

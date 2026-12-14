@@ -16,6 +16,8 @@
 
 产品位于 [`crates/judge-workflow`](../crates/judge-workflow)。原生测试位于 [`crates/judge-workflow-tests`](../crates/judge-workflow-tests)。在仓库根目录运行 `mise exec -- ./check.sh` 按 Git 变更选择分支、执行和证书的生产证明、独立边界预期及原生检查。GitHub 汇总读取固定候选的单元原件。
 
+工作树管理依赖 Git 2.36 引入的 `git worktree list --porcelain -z`，用于读取含特殊字符的路径。Rust 与 Verus 的构建配方由 `rust-toolchain.toml`、Cargo 锁文件和 mise 安装配方指定。[Git 2.36 发行说明](https://github.com/git/git/blob/v2.36.0/Documentation/RelNotes/2.36.0.txt)
+
 ## 开发机检查原件
 
 本地检查使用 runner 登记的原件供单元报告、汇总和排错读取。保留期限由本仓 `.chrono-harness/retention.json` 决定，初始窗口为 24 小时。首次启用时运行 `mise run harness-setup` 初始化缺失的策略，并将该文件提交到本仓。以后由宿主管理，切换模板选项时仍可供其他生产者使用。需要长期使用的报告和原件应在窗口内复制到持久存储。维护回收已经到期且引用已释放的原件。启用前生成的未登记文件由原生产者负责。

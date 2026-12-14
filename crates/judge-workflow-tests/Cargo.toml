@@ -15,6 +15,9 @@ serde_json = "1"
 vstd = "=0.0.0-2026-12-06-0432"
 chrono-judge-workflow = { path = "../judge-workflow" }
 
+[dev-dependencies]
+serde_yaml = { package = "serde_yaml_ng", version = "=0.10.0" }
+
 [[test]]
 name = "verified_branch"
 path = "tests/verified_branch.rs"

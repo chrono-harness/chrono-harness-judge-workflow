@@ -212,9 +212,6 @@ pub fn consume(
         }
         let mut now = old_ctx.clone();
         now["observed_at"] = ctx["observed_at"].clone();
-        if let Some(observation) = observation {
-            crate::branch::current_observation_age(old_ctx, &r.workflow, observation)?;
-        }
         let plan: Execution =
             serde_json::from_value(proof["plan"].clone()).map_err(|e| e.to_string())?;
         let results = projects::read(req, r, &proof["results"])?;
@@ -450,10 +447,10 @@ pub fn consume(
         }
         // The sealed producer record attests its original native round. Reuse its
         // classification only after validating the producer request, process and output.
-        let round = crate::branch::NativeRound {
-            published: workflow["branch"]["source"] == "github-branch-publication",
-            landing: None,
-        };
+        let round = crate::branch::NativeRound::from_producer(&workflow["branch"], old_ctx)?;
+        if let Some(observation) = observation {
+            round.current_age(old_ctx, &r.workflow, observation)?;
+        }
         if crate::branch::with_reader(reader, candidate, &now, &r.workflow, &round)?["kind"]
             != "integration"
         {
