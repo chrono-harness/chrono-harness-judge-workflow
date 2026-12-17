@@ -173,6 +173,35 @@ fn age_at(
     }
     Ok(age)
 }
+/// Resolve a native target before checking the independent detector admission.
+#[cfg(not(verus_keep_ghost))]
+pub fn native_target<'a>(
+    workflow: &'a Value,
+    payload: &Value,
+    landing: bool,
+) -> Result<&'a str, String> {
+    let primary = text(workflow, "target_branch")?;
+    if workflow.get("release_branch").is_none() {
+        return Ok(primary);
+    }
+    let release = text(workflow, "release_branch")?;
+    if release == primary || release.trim() != release {
+        return Err("E_BRANCH_CONTEXT: invalid release_branch".into());
+    }
+    let requested = if landing {
+        payload["ref"]
+            .as_str()
+            .and_then(|r| r.strip_prefix("refs/heads/"))
+    } else {
+        payload["pull_request"]["base"]["ref"].as_str()
+    };
+    match requested {
+        Some(branch) if branch == primary => Ok(primary),
+        Some(branch) if branch == release => Ok(release),
+        _ => Err("E_BRANCH_CONTEXT: unregistered native target".into()),
+    }
+}
+
 /// The CI detector owns successful PR and merge-source resolution. Bind its retained
 /// observation to this full context and to the original native target push.
 #[cfg(not(verus_keep_ghost))]
@@ -416,7 +445,7 @@ pub(crate) fn native_round(
     let report =
         original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]}))?;
     let payload = original(&evidence["payload"])?;
-    let target = text(workflow, "target_branch")?;
+    let target = native_target(workflow, &payload, landing)?;
     if evidence["event"] != report["event"] || evidence["source"] != report["source"] {
         return Err("E_BRANCH_CONTEXT: native event differs from its report".into());
     }
@@ -490,7 +519,7 @@ pub(crate) fn with_reader(
     let kind = verified_branch::integration_source(
         feature_matches,
         integration_matches,
-        source == text(w, "target_branch")?,
+        source == text(w, "target_branch")? || w["release_branch"] == source,
         ctx.get("github_branch_publication").is_some(),
         round.published,
     )

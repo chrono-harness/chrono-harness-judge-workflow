@@ -4,6 +4,15 @@
 
 在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，检查按变更验证分支、执行和证书及其消费者。
 
+## Release branches
+
+Hosts that promote accepted changes to a separate production branch can set
+`"release_branch": "main"` alongside `"target_branch": "dev"` in their workflow policy.
+Register the same targets in CI. The judge checks the native base ref or push ref
+against those names and verifies that the detector's admission names the same
+target. Neither target can serve as a work branch. Omit `release_branch` for a
+single development target.
+
 ## 检查本地分支上下文的有效期
 
 工作树生产者可调用 `chrono-judge-workflow check-observation-age`，通过标准输入提交一份 JSON。

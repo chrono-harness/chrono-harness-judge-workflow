@@ -59,7 +59,7 @@ use crate::verified_execution::{GlobalMode, VerdictMode};
 #[cfg(not(verus_keep_ghost))]
 pub use branch::{
     BranchHistoryOrigin, branch, check_observation_age, current_observation_age, history_distance,
-    landed_admission, observation_age, published_round,
+    landed_admission, native_target, observation_age, published_round,
 };
 #[cfg(not(verus_keep_ghost))]
 mod facts;
