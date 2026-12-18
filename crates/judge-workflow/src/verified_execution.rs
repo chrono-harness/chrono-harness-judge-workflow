@@ -25,30 +25,42 @@ pub enum VerdictMode<T> {
 }
 
 pub enum GlobalMode {
+    Push,
     Integration,
     Delivery,
     Ordinary,
 }
 
-/// A scoped unit contributes only. Global integration takes precedence over
-/// the delivery obligation, which applies to explicit delivery runs.
+#[cfg(not(verus_keep_ghost))]
+use crate::RunKind;
+#[cfg(verus_keep_ghost)]
+use self::workflow::RunKind;
+
+/// A scoped unit contributes only. A native push is judged on its own execution.
+/// The historical certificate requirement applies to explicit delivery runs.
 pub fn verdict_mode<T>(
     unit: Option<T>,
-    run: bool,
+    kind: RunKind,
     integration_required: bool,
 ) -> (mode: VerdictMode<T>)
     ensures mode == match unit {
         Some(unit) => VerdictMode::Contribution(unit),
-        None => VerdictMode::Global(if run { GlobalMode::Integration }
-                else if integration_required { GlobalMode::Delivery }
-                else { GlobalMode::Ordinary }),
+        None => VerdictMode::Global(match kind {
+            RunKind::Push => GlobalMode::Push,
+            RunKind::Integration => GlobalMode::Integration,
+            RunKind::Delivery if integration_required => GlobalMode::Delivery,
+            RunKind::Delivery => GlobalMode::Ordinary,
+        }),
     },
 {
     match unit {
         Some(unit) => VerdictMode::Contribution(unit),
-        None => VerdictMode::Global(if run { GlobalMode::Integration }
-                else if integration_required { GlobalMode::Delivery }
-                else { GlobalMode::Ordinary }),
+        None => VerdictMode::Global(match kind {
+            RunKind::Push => GlobalMode::Push,
+            RunKind::Integration => GlobalMode::Integration,
+            RunKind::Delivery if integration_required => GlobalMode::Delivery,
+            RunKind::Delivery => GlobalMode::Ordinary,
+        }),
     }
 }
 
