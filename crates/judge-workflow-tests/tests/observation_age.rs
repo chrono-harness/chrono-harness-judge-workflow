@@ -79,80 +79,79 @@ fn distinguishes_invalid_context_from_staleness() {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
-fn landed_push_binds_the_accepted_origin_and_native_target() {
-    use chrono_judge_workflow::landed_admission;
-    let ctx = json!({
-        "base":"before","candidate":"after","branch_ref":"integration/companion",
-        "fork_point":"fork","branch_started_at":"2026-12-02T01:00:00Z","run_kind":"integration","observed_at":"2026-12-02T03:00:00Z"
-    });
-    let payload = json!({"ref":"refs/heads/dev","before":"before","after":"after","created":false,"deleted":false,"forced":false});
-    let origin = json!({"branch_ref":"integration/companion","fork_point":"fork","source_head":"source","branch_started_at":"2026-12-02T01:00:00Z","run_kind":"integration","source_context_sha256":"1".repeat(64)});
-    let admission = json!({"range":{"base":"original-base","candidate":"original-merge","observed_at":"2026-12-02T02:00:00Z"},"head":"source","target_ref":"dev","pull_number":17,"run":89,"attempt":2});
-    let observation =
-        json!({"origin":origin,"pull_admission":admission,"observed_at":"2026-12-02T03:00:00Z"});
-    let report = json!({
-        "schema":"chrono-ci-inputs/v1","source":"push-before-after","event":"push","base":"before","candidate":"after",
-        "event_head":"after","initial":false,"full_context":{"semantic_digest":"context"},
-        "detection":{"event":"push","source":"push-before-after","base":"before","candidate":"after","event_head":"after","worktree_observation":observation}
-    });
-    assert_eq!(
-        landed_admission(&ctx, "context", "dev", &report, &payload),
-        Ok(Some(admission))
-    );
-    let mut unregistered = report.clone();
-    unregistered["detection"]["worktree_observation"] = Value::Null;
-    assert_eq!(
-        landed_admission(&ctx, "context", "dev", &unregistered, &payload),
-        Ok(None)
-    );
-    for (pointer, replacement) in [
-        ("/detection/base", json!("other")),
+fn native_push_binds_the_report_and_event_to_the_requested_range() {
+    use chrono_judge_workflow::native_push_target;
+    let ctx = json!({"schema_version":2,"operation":"validate.delta","run_kind":"push",
+        "base":"before","dev_tip":"before","candidate":"after","retained_inputs":"registered.json"});
+    let payload = json!({"repository":{"full_name":"host/books"},"ref":"refs/heads/dev",
+        "before":"before","after":"after","created":false,"deleted":false,"forced":false});
+    let report = json!({"schema":"chrono-ci-inputs/v1","source":"push-before-after","event":"push",
+        "initial":false,"base":"before","candidate":"after","event_head":"after",
+        "full_context":{"semantic_digest":"context"},
+        "detection":{"schema":"chrono-ci-detection/v2","repository":"host/books",
+            "event":"push","source":"push-before-after","initial":false,"base":"before",
+            "candidate":"after","event_head":"after"}});
+    let admit = |ctx: &Value, report: &Value, payload: &Value| {
+        native_push_target(ctx, "context", "dev", report, payload)
+    };
+    assert_eq!(admit(&ctx, &report, &payload), Ok("dev"));
+    let mut forced = payload.clone();
+    forced["forced"] = json!(true);
+    assert_eq!(admit(&ctx, &report, &forced), Ok("dev"));
+
+    for (original, paths) in [
+        (&ctx, &["/operation", "/run_kind", "/dev_tip"][..]),
         (
-            "/detection/worktree_observation/pull_admission/range/observed_at",
-            json!("2026-12-02T04:00:00Z"),
+            &report,
+            &[
+                "/schema",
+                "/event",
+                "/source",
+                "/initial",
+                "/base",
+                "/candidate",
+                "/event_head",
+                "/full_context/semantic_digest",
+                "/detection/schema",
+                "/detection/event",
+                "/detection/source",
+                "/detection/initial",
+                "/detection/base",
+                "/detection/candidate",
+                "/detection/event_head",
+                "/detection/repository",
+            ],
         ),
         (
-            "/detection/worktree_observation/pull_admission/attempt",
-            json!(0),
-        ),
-        ("/full_context/semantic_digest", json!("changed")),
-        (
-            "/detection/worktree_observation/origin/fork_point",
-            json!("elsewhere"),
-        ),
-        (
-            "/detection/worktree_observation/observed_at",
-            json!("changed"),
-        ),
-        (
-            "/detection/worktree_observation/pull_admission/head",
-            Value::Null,
+            &payload,
+            &[
+                "/repository/full_name",
+                "/ref",
+                "/before",
+                "/after",
+                "/created",
+                "/deleted",
+            ],
         ),
     ] {
-        let mut changed = report.clone();
-        *changed.pointer_mut(pointer).unwrap() = replacement;
-        assert!(
-            landed_admission(&ctx, "context", "dev", &changed, &payload).is_err(),
-            "{pointer}"
-        );
-    }
-    for (key, replacement) in [
-        ("ref", json!("refs/heads/feature/a")),
-        ("after", json!("other")),
-        ("forced", json!(true)),
-    ] {
-        let mut changed = payload.clone();
-        changed[key] = replacement;
-        assert!(
-            landed_admission(&ctx, "context", "dev", &report, &changed).is_err(),
-            "{key}"
-        );
+        for path in paths {
+            let mut changed = original.clone();
+            *changed.pointer_mut(path).unwrap() = Value::Null;
+            let result = if std::ptr::eq(original, &ctx) {
+                admit(&changed, &report, &payload)
+            } else if std::ptr::eq(original, &report) {
+                admit(&ctx, &changed, &payload)
+            } else {
+                admit(&ctx, &report, &changed)
+            };
+            assert!(result.is_err(), "{path}");
+        }
     }
 }
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
-fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
+fn published_branch_is_bound_to_the_pull_merge() {
     use chrono_judge_workflow::published_round;
     use sha2::{Digest, Sha256};
     let target = "host/books";
@@ -185,7 +184,7 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
         "head":{"ref":"feat/ordinary","repo":{"full_name":"writer/books"},"sha":"source"}}});
     let parents = ["base".to_string(), "source".to_string()];
     // Digest-valid detector evidence must still describe this head and its original base.
-    let fixed = |change: &str, replacement: Value, landing: bool| {
+    let fixed = |change: &str, replacement: Value| {
         let mut context = ctx.clone();
         let mut input = report.clone();
         let mut event = payload.clone();
@@ -206,27 +205,12 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
             serde_json::to_vec(branch).unwrap()
         )));
         event["pull_request"]["head"]["repo"]["full_name"] = json!(target);
-        if landing {
-            for (key, value) in [
-                ("event", "push"),
-                ("source", "push-before-after"),
-                ("event_head", "merge"),
-            ] {
-                input[key] = json!(value);
-                input["detection"][key] = json!(value);
-            }
-            input["detection"]["worktree_observation"]["pull_admission"] = json!({"head":"source",
-                "target_ref":"main","pull_number":3,"run":41,"attempt":1,
-                "range":{"base":"base","candidate":"pr-merge","observed_at":"2026-12-02T02:59:56Z"}});
-            event = json!({"repository":{"full_name":target},"ref":"refs/heads/main","before":"base",
-                "after":"merge","created":false,"deleted":false,"forced":false});
-        }
         let policy = json!({"staleness":{"max_age_hours":24}});
         published_round(&context, "ctx", "main", &input, &event, &parents)?.age(&context, &policy)
     };
-    for landing in [false, true] {
-        let time = fixed("/head_publication/head", json!("source"), landing).unwrap();
-        assert_eq!(time.whole_seconds(), if landing { 3 } else { 7 });
+    {
+        let time = fixed("/head_publication/head", json!("source")).unwrap();
+        assert_eq!(time.whole_seconds(), 7);
         for (path, bad) in [
             ("/head_publication/head", json!("different")),
             ("/head_publication/activity", json!(0)),
@@ -242,26 +226,18 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
             ("/target_commit", json!("older")),
             ("/head_publication", Value::Null),
         ] {
-            assert!(fixed(path, bad, landing).is_err(), "{path}");
+            assert!(fixed(path, bad).is_err(), "{path}");
         }
     }
-    assert!(
-        fixed(
-            "/head_publication/published_at",
-            json!("2026-12-02T02:59:57Z"),
-            true
-        )
-        .is_err()
-    );
     let at = "/head_publication/published_at";
     assert_eq!(
-        fixed(at, json!("2026-12-01T03:00:00Z"), false)
+        fixed(at, json!("2026-12-01T03:00:00Z"))
             .unwrap()
             .whole_hours(),
         24
     );
     assert_eq!(
-        fixed(at, json!("2026-12-01T02:59:59.999999999Z"), false).unwrap_err(),
+        fixed(at, json!("2026-12-01T02:59:59.999999999Z")).unwrap_err(),
         "E_BRANCH_STALE: age_ns=86400000000001"
     );
     let ordinary = published_round(&ctx, "ctx", "main", &report, &payload, &parents).unwrap();
@@ -328,34 +304,6 @@ fn published_branch_is_bound_to_the_pull_merge_and_accepted_landing() {
             "{path}"
         );
     }
-    for key in ["source", "event", "event_head"] {
-        let value = match key {
-            "source" => "push-before-after",
-            "event" => "push",
-            _ => "merge",
-        };
-        report[key] = json!(value);
-        report["detection"][key] = json!(value);
-    }
-    let pushed = json!({"repository":{"full_name":target},"ref":"refs/heads/main","before":"base",
-        "after":"merge","created":false,"deleted":false,"forced":false});
-    assert!(published_round(&ctx, "ctx", "main", &report, &pushed, &parents[..1]).is_err());
-    report["detection"]["worktree_observation"]["pull_admission"] = json!({"head":"source",
-        "target_ref":"main","pull_number":3,"run":41,"attempt":1,
-        "range":{"base":"base","candidate":"pr-merge","observed_at":"2026-12-02T02:00:00Z"}});
-    assert!(published_round(&ctx, "ctx", "main", &report, &pushed, &parents[..1]).is_ok());
-    assert!(published_round(&ctx, "ctx", "main", &report, &pushed, &parents).is_ok());
-    assert!(
-        published_round(
-            &ctx,
-            "ctx",
-            "main",
-            &report,
-            &pushed,
-            &["base".into(), "other".into()]
-        )
-        .is_err()
-    );
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -381,70 +329,42 @@ fn branch_history_queries_compare_all_reachable_commits_on_the_registered_endpoi
         let exclude = reachable(request["exclude"].as_str().unwrap())?;
         Ok(include.iter().filter(|id| !exclude.contains(id)).count())
     };
-    let distance = |candidate, origin, shallow: &[&str], accepted: Option<&str>| {
+    let distance = |candidate, origin, shallow: &[&str]| {
         let boundaries = shallow.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let admission = accepted.map(|base: &str| json!({"range":{"base":base}}));
-        history_distance(
-            "dev",
-            candidate,
-            origin,
-            &boundaries,
-            admission.as_ref(),
-            query,
-        )
+        history_distance("dev", candidate, origin, &boundaries, query)
     };
-    let check = |fork, shallow: &[&str], accepted| {
-        distance(
-            "candidate",
-            BranchHistoryOrigin::Worktree(fork),
-            shallow,
-            accepted,
-        )
+    let check = |fork, shallow: &[&str]| {
+        distance("candidate", BranchHistoryOrigin::Worktree(fork), shallow)
     };
     let published = BranchHistoryOrigin::GitHubPublication("fork");
-    assert_eq!(distance("merge", published, &[], None), Ok(0));
-    assert_eq!(distance("candidate", published, &[], None), Ok(2));
-    assert_eq!(distance("candidate", published, &[], Some("left")), Ok(0));
+    assert_eq!(distance("merge", published, &[]), Ok(0));
+    assert_eq!(distance("candidate", published, &[]), Ok(2));
     assert_eq!(
-        distance("merge", published, &["left"], None).unwrap_err(),
+        distance("merge", published, &["left"]).unwrap_err(),
         "E_HISTORY_MISSING: truncated ancestry beyond fork"
     );
     assert_eq!(
         distance(
             "merge",
             BranchHistoryOrigin::GitHubPublication("other"),
-            &[],
-            None
+            &[]
         )
         .unwrap_err(),
         "E_BRANCH_CONTEXT: fork is not a common ancestor"
     );
-    assert_eq!(check("fork", &[], None), Ok(3));
+    assert_eq!(check("fork", &["old", "fork", "other"]), Ok(3));
     assert_eq!(
-        check("fork", &["old", "fork", "other"], Some("left")),
-        Ok(1)
-    );
-    assert_eq!(check("fork", &[], Some("fork")), Ok(0));
-    assert_eq!(
-        check("left", &[], Some("fork")).unwrap_err(),
-        "E_BRANCH_CONTEXT: worktree fork is outside the original PR base history"
-    );
-    assert_eq!(
-        check("fork", &[], Some("other")).unwrap_err(),
-        "E_BRANCH_CONTEXT: original PR base is outside the landed target history"
-    );
-    assert_eq!(
-        check("other", &[], None).unwrap_err(),
+        check("other", &[]).unwrap_err(),
         "E_BRANCH_CONTEXT: fork is not a common ancestor"
     );
     for tip in ["left", "candidate", "dev"] {
         assert_eq!(
-            check("fork", &[tip], None).unwrap_err(),
+            check("fork", &[tip]).unwrap_err(),
             "E_HISTORY_MISSING: truncated ancestry beyond fork"
         );
     }
     assert_eq!(
-        check("fork", &["missing"], None).unwrap_err(),
+        check("fork", &["missing"]).unwrap_err(),
         "missing fixed commit"
     );
 }

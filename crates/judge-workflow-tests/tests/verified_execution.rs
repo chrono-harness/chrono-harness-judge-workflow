@@ -5,6 +5,8 @@ mod freshness;
 #[path = "../../judge-workflow/src/verified_execution.rs"]
 mod policy;
 
+#[cfg(not(verus_keep_ghost))]
+use chrono_judge_workflow::RunKind;
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
@@ -57,6 +59,7 @@ verus! {
 #[cfg(verus_keep_ghost)]
 fn command_arity_and_run_kind_are_checked_at_the_public_entry() {
     use policy::commands::Command;
+    #[cfg(verus_keep_ghost)]
     use policy::workflow::RunKind;
     let version = policy::commands::select_command(Some("--version"), 1);
     let version_with_args = policy::commands::select_command(Some("--version"), 2);
@@ -65,10 +68,12 @@ fn command_arity_and_run_kind_are_checked_at_the_public_entry() {
     let evaluation = policy::commands::select_command(Some("evaluate-workflow-v1"), 1);
     let rest = policy::commands::select_command(None, 1);
     let delegated = policy::commands::select_command(Some("evaluate-workflow-v1"), 2);
-    let integration = policy::workflow::run_kind(Some("integration"), true);
-    let wrong_branch = policy::workflow::run_kind(Some("integration"), false);
-    let delivery = policy::workflow::run_kind(Some("delivery"), false);
-    let absent = policy::workflow::run_kind(None, true);
+    let integration = policy::workflow::run_kind(Some("integration"), true, false);
+    let wrong_branch = policy::workflow::run_kind(Some("integration"), false, false);
+    let delivery = policy::workflow::run_kind(Some("delivery"), false, false);
+    let absent = policy::workflow::run_kind(None, true, false);
+    let push = policy::workflow::run_kind(Some("push"), false, true);
+    let claimed_push = policy::workflow::run_kind(Some("push"), false, false);
     proof {
         reveal_strlit("--version"); reveal_strlit("check-observation-age");
         reveal_strlit("evaluate-workflow-v1"); reveal_strlit("integration"); reveal_strlit("delivery");
@@ -81,6 +86,7 @@ fn command_arity_and_run_kind_are_checked_at_the_public_entry() {
     assert(evaluation is Evaluate && rest is Delegate && delegated is Delegate);
     assert(integration is Some && integration.unwrap() is Integration && wrong_branch is None);
     assert(delivery is Some && delivery.unwrap() is Delivery && absent is None);
+    assert(push is Some && push.unwrap() is Push && claimed_push is None);
 }
 
 
@@ -295,11 +301,15 @@ fn admission_preserves_the_request_or_the_runner_error() {
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn unit_contribution_takes_priority_over_either_global_path() {
     use policy::{GlobalMode, VerdictMode, verdict_mode};
-    expect(matches!(verdict_mode(Some(1u8), true, true), VerdictMode::Contribution(1)));
-    expect(matches!(verdict_mode(Some(2u8), false, true), VerdictMode::Contribution(2)));
-    expect(matches!(verdict_mode(None::<u8>, true, true), VerdictMode::Global(GlobalMode::Integration)));
-    expect(matches!(verdict_mode(None::<u8>, false, true), VerdictMode::Global(GlobalMode::Delivery)));
-    expect(matches!(verdict_mode(None::<u8>, false, false), VerdictMode::Global(GlobalMode::Ordinary)));
+    #[cfg(verus_keep_ghost)]
+    use policy::workflow::RunKind;
+    expect(matches!(verdict_mode(Some(1u8), RunKind::Integration, true), VerdictMode::Contribution(1)));
+    expect(matches!(verdict_mode(Some(2u8), RunKind::Push, true), VerdictMode::Contribution(2)));
+    expect(matches!(verdict_mode(None::<u8>, RunKind::Push, true), VerdictMode::Global(GlobalMode::Push)));
+    expect(matches!(verdict_mode(None::<u8>, RunKind::Push, false), VerdictMode::Global(GlobalMode::Push)));
+    expect(matches!(verdict_mode(None::<u8>, RunKind::Integration, true), VerdictMode::Global(GlobalMode::Integration)));
+    expect(matches!(verdict_mode(None::<u8>, RunKind::Delivery, true), VerdictMode::Global(GlobalMode::Delivery)));
+    expect(matches!(verdict_mode(None::<u8>, RunKind::Delivery, false), VerdictMode::Global(GlobalMode::Ordinary)));
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
