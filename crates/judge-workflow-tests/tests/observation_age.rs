@@ -91,13 +91,38 @@ fn native_push_binds_the_report_and_event_to_the_requested_range() {
         "detection":{"schema":"chrono-ci-detection/v2","repository":"host/books",
             "event":"push","source":"push-before-after","initial":false,"base":"before",
             "candidate":"after","event_head":"after"}});
-    let admit = |ctx: &Value, report: &Value, payload: &Value| {
-        native_push_target(ctx, "context", "dev", report, payload)
-    };
+    fn admit<'a>(ctx: &Value, report: &Value, payload: &'a Value) -> Result<&'a str, String> {
+        let workflow = json!({"target_branch":"dev","release_branch":"main"});
+        native_push_target(ctx, "context", &workflow, report, payload)
+    }
     assert_eq!(admit(&ctx, &report, &payload), Ok("dev"));
     let mut forced = payload.clone();
     forced["forced"] = json!(true);
     assert_eq!(admit(&ctx, &report, &forced), Ok("dev"));
+    let single = json!({"target_branch":"dev"});
+    assert_eq!(
+        native_push_target(&ctx, "context", &single, &report, &payload),
+        Ok("dev")
+    );
+    let mut release = payload.clone();
+    release["ref"] = json!("refs/heads/main");
+    assert!(native_push_target(&ctx, "context", &single, &report, &release).is_err());
+    assert_eq!(admit(&ctx, &report, &release), Ok("main"));
+    for bad in [
+        "refs/heads/other",
+        "refs/tags/main",
+        "main",
+        "refs/heads/Main",
+    ] {
+        let mut unknown = release.clone();
+        unknown["ref"] = json!(bad);
+        assert!(admit(&ctx, &report, &unknown).is_err(), "{bad}");
+    }
+    for field in ["before", "after"] {
+        let mut changed = release.clone();
+        changed[field] = json!("other");
+        assert!(admit(&ctx, &report, &changed).is_err(), "{field}");
+    }
 
     for (original, paths) in [
         (&ctx, &["/operation", "/run_kind", "/dev_tip"][..]),
@@ -183,6 +208,40 @@ fn published_branch_is_bound_to_the_pull_merge() {
         "base":{"ref":"main","repo":{"full_name":target}},
         "head":{"ref":"feat/ordinary","repo":{"full_name":"writer/books"},"sha":"source"}}});
     let parents = ["base".to_string(), "source".to_string()];
+    let workflow = json!({"target_branch":"dev","release_branch":"main"});
+    let publication_check = |repo: &str, source: &str, base: &str| {
+        let mut context = ctx.clone();
+        let mut input = report.clone();
+        let mut event = payload.clone();
+        context["branch_ref"] = json!(source);
+        let branch = &mut context["github_branch_publication"];
+        branch["repository"] = json!(repo);
+        branch["source_ref"] = json!(source);
+        branch["target_ref"] = json!(base);
+        let recorded = &mut input["detection"]["worktree_observation"]["origin"];
+        recorded["branch_ref"] = json!(source);
+        recorded["publication"] = branch.clone();
+        recorded["source_context_sha256"] = json!(hex::encode(Sha256::digest(
+            serde_json::to_vec(branch).unwrap()
+        )));
+        event["pull_request"]["base"]["ref"] = json!(base);
+        event["pull_request"]["head"]["ref"] = json!(source);
+        event["pull_request"]["head"]["repo"]["full_name"] = json!(repo);
+        published_round(&context, "ctx", &workflow, &input, &event, &parents)
+    };
+    for (source, base) in [("main", "dev"), ("dev", "main")] {
+        assert!(
+            publication_check(target, source, base).is_err(),
+            "{source} -> {base}"
+        );
+        publication_check("writer/books", source, base).unwrap();
+        publication_check("writer/books", base, base).unwrap();
+        publication_check(target, "feature/ok", base).unwrap();
+    }
+    assert!(publication_check(target, "feature/ok", "other").is_err());
+    let mut wrong_base = payload.clone();
+    wrong_base["pull_request"]["base"]["ref"] = json!("dev");
+    assert!(published_round(&ctx, "ctx", &workflow, &report, &wrong_base, &parents).is_err());
     // Digest-valid detector evidence must still describe this head and its original base.
     let fixed = |change: &str, replacement: Value| {
         let mut context = ctx.clone();
@@ -206,7 +265,8 @@ fn published_branch_is_bound_to_the_pull_merge() {
         )));
         event["pull_request"]["head"]["repo"]["full_name"] = json!(target);
         let policy = json!({"staleness":{"max_age_hours":24}});
-        published_round(&context, "ctx", "main", &input, &event, &parents)?.age(&context, &policy)
+        published_round(&context, "ctx", &workflow, &input, &event, &parents)?
+            .age(&context, &policy)
     };
     {
         let time = fixed("/head_publication/head", json!("source")).unwrap();
@@ -240,21 +300,31 @@ fn published_branch_is_bound_to_the_pull_merge() {
         fixed(at, json!("2026-12-01T02:59:59.999999999Z")).unwrap_err(),
         "E_BRANCH_STALE: age_ns=86400000000001"
     );
-    let ordinary = published_round(&ctx, "ctx", "main", &report, &payload, &parents).unwrap();
+    let ordinary = published_round(&ctx, "ctx", &workflow, &report, &payload, &parents).unwrap();
     assert_eq!(
         ordinary
             .age(&ctx, &json!({"staleness":{"max_age_hours":1}}))
             .unwrap_err(),
         "E_BRANCH_STALE: age_ns=7200000000000"
     );
-    assert!(published_round(&ctx, "ctx", "other", &report, &payload, &parents).is_err());
-    assert!(published_round(&ctx, "other", "main", &report, &payload, &parents).is_err());
-    assert!(published_round(&ctx, "ctx", "main", &report, &payload, &parents[..1]).is_err());
+    let single = json!({"target_branch":"dev"});
+    assert!(published_round(&ctx, "ctx", &single, &report, &payload, &parents).is_err());
+    published_round(
+        &ctx,
+        "ctx",
+        &json!({"target_branch":"main"}),
+        &report,
+        &payload,
+        &parents,
+    )
+    .unwrap();
+    assert!(published_round(&ctx, "other", &workflow, &report, &payload, &parents).is_err());
+    assert!(published_round(&ctx, "ctx", &workflow, &report, &payload, &parents[..1]).is_err());
     assert!(
         published_round(
             &ctx,
             "ctx",
-            "main",
+            &workflow,
             &report,
             &payload,
             &["source".into(), "base".into()]
@@ -286,7 +356,7 @@ fn published_branch_is_bound_to_the_pull_merge() {
         let mut changed = report.clone();
         *changed.pointer_mut(path).unwrap() = other;
         assert!(
-            published_round(&ctx, "ctx", "main", &changed, &payload, &parents).is_err(),
+            published_round(&ctx, "ctx", &workflow, &changed, &payload, &parents).is_err(),
             "{path}"
         );
     }
@@ -300,7 +370,7 @@ fn published_branch_is_bound_to_the_pull_merge() {
         let mut changed = payload.clone();
         *changed.pointer_mut(path).unwrap() = json!("other");
         assert!(
-            published_round(&ctx, "ctx", "main", &report, &changed, &parents).is_err(),
+            published_round(&ctx, "ctx", &workflow, &report, &changed, &parents).is_err(),
             "{path}"
         );
     }
