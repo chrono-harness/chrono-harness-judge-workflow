@@ -21,7 +21,7 @@
     {
       "id": "judge-workflow/branch-age-exceeded",
       "title": "拒绝超过宿主阈值的分支",
-      "behavior": "对仍在申请准入的本地工作树和 PR 应用宿主的新鲜度阈值。目标分支推送按已发生的代码变化检查。",
+      "behavior": "对仍在申请准入的本地工作树和 PR 应用宿主的新鲜度阈值。目标分支推送按已发生的代码变化检查。宿主将 Registration 登记为 Workflow 的前置判官，由它先核对同一请求中准备证据和报告引用的推送原件一致，防止相同提交范围下替换目标事件。",
       "acceptance": [
         "落后 4 个提交或年龄 25 小时均返回 E_BRANCH_STALE，按该宿主规则从最新 dev 重建并复验。",
         "原生目标分支推送从已登记的 CI 准备程序读取摘要绑定的报告和 GitHub 事件。只有仓库、目标 ref、非初始事件、before/after、检测报告及 v2 上下文一致时，才接纳 run_kind=push。",
