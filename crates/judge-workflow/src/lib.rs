@@ -3,16 +3,18 @@
 use vstd::prelude::*;
 
 verus! {
-pub enum RunKind { Integration, Delivery }
+pub enum RunKind { Integration, Delivery, Push }
 
-pub fn run_kind(kind: Option<&str>, integration_branch: bool) -> (run: Option<RunKind>)
+pub fn run_kind(kind: Option<&str>, integration_branch: bool, native_push: bool) -> (run: Option<RunKind>)
     ensures run == match kind {
+        Some(s) if s@ == "push"@ && native_push => Some(RunKind::Push),
         Some(s) if s@ == "integration"@ && integration_branch => Some(RunKind::Integration),
         Some(s) if s@ == "delivery"@ => Some(RunKind::Delivery),
         _ => None,
     },
 {
     match kind {
+        Some(s) if s == "push" && native_push => Some(RunKind::Push),
         Some(s) if s == "integration" && integration_branch => Some(RunKind::Integration),
         Some(s) if s == "delivery" => Some(RunKind::Delivery),
         _ => None,
@@ -59,7 +61,7 @@ use crate::verified_execution::{GlobalMode, VerdictMode};
 #[cfg(not(verus_keep_ghost))]
 pub use branch::{
     BranchHistoryOrigin, branch, check_observation_age, current_observation_age, history_distance,
-    landed_admission, observation_age, published_round,
+    native_push_target, observation_age, published_round,
 };
 #[cfg(not(verus_keep_ghost))]
 mod facts;
@@ -142,9 +144,13 @@ fn evaluate(
         return Err("E_BRANCH_CONTEXT: workflow requires matching explicit v2 context".into());
     }
     let round = branch::native_round(req, reader, &ctx, &b.workflow)?;
-    let mut state = branch::with_reader(reader, &req.candidate.commit, &ctx, &b.workflow, &round)?;
+    let native_push = round.push_target.is_some();
+    let mut state = match &round.push_target {
+        Some(target) => value!({"kind":"push","source":"push-before-after","branch_ref":target}),
+        None => branch::with_reader(reader, &req.candidate.commit, &ctx, &b.workflow, &round)?,
+    };
     let observation = &req.observations["preparation"]["result"]["evidence"]["current_observation"];
-    if !observation.is_null() {
+    if !native_push && !observation.is_null() {
         if !verified_branch::context_field_matches(
             observation["context_digest"].as_str(),
             &req.context.sha256,
@@ -155,8 +161,12 @@ fn evaluate(
         state["age_seconds"] = value!(age.as_seconds_f64());
         state["current_observation"] = observation.clone();
     }
-    let kind = run_kind(ctx["run_kind"].as_str(), state["kind"] == "integration")
-        .ok_or("E_BRANCH_CONTEXT: invalid explicit run kind")?;
+    let kind = run_kind(
+        ctx["run_kind"].as_str(),
+        state["kind"] == "integration",
+        native_push,
+    )
+    .ok_or("E_BRANCH_CONTEXT: invalid explicit run kind")?;
     let impact = evidence::output(req, "impact")?;
     if !verified_evidence::admit_impact(
         impact["schema"].as_str(),
@@ -177,11 +187,7 @@ fn evaluate(
         Some(wire::Scope::Unit { unit }) => Some(unit),
         _ => None,
     };
-    let mode = match verified_execution::verdict_mode(
-        unit,
-        matches!(kind, RunKind::Integration),
-        required,
-    ) {
+    let mode = match verified_execution::verdict_mode(unit, kind, required) {
         VerdictMode::Global(mode) => mode,
         VerdictMode::Contribution(unit) => {
             let global_selected = req
@@ -235,6 +241,7 @@ fn evaluate(
                 (!observation.is_null()).then_some(observation),
             )?,
         ),
+        GlobalMode::Push => ("push_delta", Value::Null),
         GlobalMode::Ordinary => ("ordinary_delta", Value::Null),
     };
     Ok(
