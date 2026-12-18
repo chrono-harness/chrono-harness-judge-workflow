@@ -177,10 +177,11 @@ fn age_at(
 pub fn native_push_target<'a>(
     ctx: &Value,
     digest: &str,
-    target: &'a str,
+    workflow: &'a Value,
     report: &Value,
     payload: &Value,
 ) -> Result<&'a str, String> {
+    let target = text(workflow, "target_branch")?;
     let detection = &report["detection"];
     let base = text(ctx, "base")?;
     let candidate = text(ctx, "candidate")?;
@@ -226,11 +227,12 @@ pub struct NativeRound {
 pub fn published_round(
     ctx: &Value,
     digest: &str,
-    target: &str,
+    workflow: &Value,
     report: &Value,
     payload: &Value,
     parents: &[String],
 ) -> Result<NativeRound, String> {
+    let target = text(workflow, "target_branch")?;
     let publication = &ctx["github_branch_publication"];
     let detection = &report["detection"];
     let run = &report["native_run"];
@@ -366,12 +368,11 @@ pub(crate) fn native_round(
     let report =
         original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]}))?;
     let payload = original(&evidence["payload"])?;
-    let target = text(workflow, "target_branch")?;
     if evidence["event"] != report["event"] || evidence["source"] != report["source"] {
         return Err("E_BRANCH_CONTEXT: native event differs from its report".into());
     }
     if push {
-        let target = native_push_target(ctx, &req.context.sha256, target, &report, &payload)?;
+        let target = native_push_target(ctx, &req.context.sha256, workflow, &report, &payload)?;
         return Ok(NativeRound {
             push_target: Some(target.into()),
             ..Default::default()
@@ -382,7 +383,7 @@ pub(crate) fn native_round(
     published_round(
         ctx,
         &req.context.sha256,
-        target,
+        workflow,
         &report,
         &payload,
         &parents,
