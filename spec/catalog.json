@@ -47,10 +47,16 @@
       "acceptance": [
         "缺少集成证据返回 E_INTEGRATION_REQUIRED，绑定不符返回 E_INTEGRATION_MISMATCH，超过已登记年龄或提交阈值时报 E_BRANCH_STALE。",
         "根据宿主显式阈值和固定观察决定是否需重新验证。PR 和异步检查期间维护候选身份；无关工作继续按各自依赖交付。",
-        "选择 GitHub 分支发布来源时，普通投稿的集成身份取自固定 PR 的原始检测和双亲提交。来源和原件不匹配时失败。"
+        "选择 GitHub 分支发布来源时，普通投稿的集成身份取自固定 PR 的原始检测和双亲提交。来源和原件不匹配时失败。",
+        "使用 Registration 校验并交付的 workflow。原生 PR 的 base.ref 和普通推送的 refs/heads/ 后缀必须精确匹配 target_branch 或可选的 release_branch。省略时只接纳主目标。PR 发布记录与原生目标不同、推送范围失配或目标未登记时拒绝。",
+        "两个宿主目标都不能作为本地工作分支或同仓普通 PR 来源，即使匹配工作前缀。不同仓库的同名来源仍须通过原始发布证据和双亲核对。"
       ],
       "details": "start 用宿主登记的安全工作树与临时 fetch ref 固定基线、树、分支和开始时间。reconstruct 使用显式 carry/retire 计划重建选中 DELTA；冲突时保留旧工作、锁、index 和原始失败。在采用 automatic_cleanup 的宿主，临时产物与跨操作复用缓存分别登记，活跃读写者持有使用保护。recover 核验原报告、工作树、锁、HEAD 和已解决 index tree。cleanup-fetch 只用期望 OID 处理原临时 ref 并复核缺失。发生中断时以原 intent 区分已完成、部分写入和未知。rebind 先保全实际 gitfile、残存元数据、工作区及显式 index，再 repair。resume-rebind 沿原计划续跑。所有者判断终态时保留实际存活使用方与受保护业务路径；不能将状态清理或暂存树等同于已合并。",
-      "requires": []
+      "requires": [],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/195",
+        "https://github.com/chrono-harness/chrono-harness-ci/issues/407"
+      ]
     },
     {
       "id": "judge-workflow/engine-stability-impact",

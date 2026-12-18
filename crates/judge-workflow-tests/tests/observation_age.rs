@@ -91,10 +91,10 @@ fn native_push_binds_the_report_and_event_to_the_requested_range() {
         "detection":{"schema":"chrono-ci-detection/v2","repository":"host/books",
             "event":"push","source":"push-before-after","initial":false,"base":"before",
             "candidate":"after","event_head":"after"}});
-    let workflow = json!({"target_branch":"dev","release_branch":"main"});
-    let admit = |ctx: &Value, report: &Value, payload: &Value| {
+    fn admit<'a>(ctx: &Value, report: &Value, payload: &'a Value) -> Result<&'a str, String> {
+        let workflow = json!({"target_branch":"dev","release_branch":"main"});
         native_push_target(ctx, "context", &workflow, report, payload)
-    };
+    }
     assert_eq!(admit(&ctx, &report, &payload), Ok("dev"));
     let mut forced = payload.clone();
     forced["forced"] = json!(true);

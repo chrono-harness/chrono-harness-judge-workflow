@@ -172,16 +172,28 @@ fn age_at(
     }
     Ok(age)
 }
+/// Registration validates the literal names before producing this workflow view.
+#[cfg(not(verus_keep_ghost))]
+fn is_target(workflow: &Value, name: &str) -> Result<bool, String> {
+    Ok(verified_branch::is_target(
+        name,
+        text(workflow, "target_branch")?,
+        workflow["release_branch"].as_str(),
+    ))
+}
+
 /// Bind a target push to the current check's retained GitHub event and CI report.
 #[cfg(not(verus_keep_ghost))]
 pub fn native_push_target<'a>(
     ctx: &Value,
     digest: &str,
-    workflow: &'a Value,
+    workflow: &Value,
     report: &Value,
-    payload: &Value,
+    payload: &'a Value,
 ) -> Result<&'a str, String> {
-    let target = text(workflow, "target_branch")?;
+    let target = text(payload, "ref")?
+        .strip_prefix("refs/heads/")
+        .ok_or("E_BRANCH_CONTEXT: expected a native branch push")?;
     let detection = &report["detection"];
     let base = text(ctx, "base")?;
     let candidate = text(ctx, "candidate")?;
@@ -202,7 +214,7 @@ pub fn native_push_target<'a>(
         || !matches_range(report)
         || !matches_range(detection)
         || report["full_context"]["semantic_digest"] != digest
-        || payload["ref"] != format!("refs/heads/{target}")
+        || !is_target(workflow, target)?
         || payload["repository"]["full_name"] != repository
         || payload["before"] != base
         || payload["after"] != candidate
@@ -232,8 +244,8 @@ pub fn published_round(
     payload: &Value,
     parents: &[String],
 ) -> Result<NativeRound, String> {
-    let target = text(workflow, "target_branch")?;
     let publication = &ctx["github_branch_publication"];
+    let target = text(&payload["pull_request"]["base"], "ref")?;
     let detection = &report["detection"];
     let run = &report["native_run"];
     let observation = &detection["worktree_observation"];
@@ -268,9 +280,10 @@ pub fn published_round(
             .iter()
             .any(|k| origin[k].as_str().is_none_or(str::is_empty) || origin[k] != ctx[k])
         || publication["source_ref"] != ctx["branch_ref"]
+        || !is_target(workflow, target)?
         || publication["target_ref"] != target
-        || (publication["source_ref"] == target
-            && publication["repository"] == publication["target_repository"])
+        || (publication["repository"] == publication["target_repository"]
+            && is_target(workflow, text(publication, "source_ref")?)?)
         || publication["published_at"] != ctx["branch_started_at"]
         || publication["first_remote_commit"] != origin["source_head"]
         || ["repository", "first_remote_commit", "target_commit"]
@@ -298,7 +311,6 @@ pub fn published_round(
         || pr["number"].as_u64().is_none_or(|id| id == 0)
         || pr["head"]["ref"] != ctx["branch_ref"]
         || pr["head"]["repo"]["full_name"] != publication["repository"]
-        || pr["base"]["ref"] != target
         || pr["base"]["repo"]["full_name"] != publication["target_repository"]
         || pr["head"]["sha"] != *head
         || report["event_head"] != *head
@@ -431,7 +443,7 @@ pub(crate) fn with_reader(
     let kind = verified_branch::integration_source(
         feature_matches,
         integration_matches,
-        source == text(w, "target_branch")?,
+        is_target(w, source)?,
         ctx.get("github_branch_publication").is_some(),
         round.published,
     )
