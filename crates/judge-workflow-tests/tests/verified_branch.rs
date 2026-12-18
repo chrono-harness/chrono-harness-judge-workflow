@@ -146,26 +146,6 @@ fn zero_or_two_prefixes_are_rejected() {
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
-fn either_registered_target_is_reserved_even_under_a_work_prefix() {
-    proof {
-        reveal_strlit("dev");
-        reveal_strlit("feature/live");
-        reveal_strlit("feature/work");
-        assert("dev"@[0] != "feature/live"@[0]);
-        assert("dev"@[0] != "feature/work"@[0]);
-        assert("feature/work"@[8] != "feature/live"@[8]);
-    }
-    let release = Some("feature/live");
-    let primary = policy::is_target("dev", "dev", release);
-    let secondary = policy::is_target("feature/live", "dev", release);
-    let ordinary = policy::is_target("feature/work", "dev", release);
-    let omitted = policy::is_target("feature/live", "dev", None);
-    if !primary || !secondary || ordinary || omitted { panic!(); }
-    let local = policy::integration_source(true, false, secondary, false, false);
-    if local.is_some() { panic!(); }
-}
-
-#[cfg_attr(not(verus_keep_ghost), test)]
 fn target_branch_is_rejected_even_with_one_prefix() {
     let feature = policy::select_source_kind(true, false, true);
     let integration = policy::select_source_kind(false, true, true);

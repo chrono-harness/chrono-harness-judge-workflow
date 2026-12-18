@@ -4,14 +4,6 @@
 
 在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，检查按变更验证分支、执行和证书及其消费者。
 
-## 登记发布分支
-
-宿主在 `.chrono-harness/workflow.json` 保留 `"target_branch": "dev"`，可另设 `"release_branch": "main"`。省略后只接纳开发目标。请在 CI 登记相同的目标，并配套使用能校验这两个不同的 Git 字面分支名、核对原生推送并交付该配置的 Registration。
-
-判官读取摘要绑定的原件。PR 的 `base.ref` 必须和发布记录的目标相同，仍要核对固定合并提交的两个父节点。普通推送只接受已登记目标的 `refs/heads/` 引用，按完整的 `before` 和 `after` 检查变化，不查询关联 PR。两个目标都不能充当本地工作分支或同仓普通投稿来源。不同仓库的同名分支保留原有证据要求。专用晋升仍走宿主登记的发布流程。
-
-宿主须在 Workflow 的 `after` 中登记 Registration。Runner 在同一请求上阻止前置判定失败的任务。Registration 先确认 CI 报告和准备证据指向同一份推送事件，Workflow 再通过 `read-original` 读取绑定的报告和事件。只有这样才能区分两个目标恰好使用同一组提交的推送。单独调用 `native_push_target` 只核对传入的值，无法证明它们来自同一次运行。
-
 ## 检查本地分支上下文的有效期
 
 工作树生产者可调用 `chrono-judge-workflow check-observation-age`，通过标准输入提交一份 JSON。
