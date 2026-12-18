@@ -24,12 +24,6 @@ pub fn context_field_matches(actual: Option<&str>, expected: &str) -> (matches: 
     }
 }
 
-pub fn is_target(name: &str, primary: &str, release: Option<&str>) -> (reserved: bool)
-    ensures reserved == (name@ == primary@ || same_field(release, name)),
-{
-    name == primary || context_field_matches(release, name)
-}
-
 pub fn admit_context(
     digest: &str,
     expected_digest: &str,
