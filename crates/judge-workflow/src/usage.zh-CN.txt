@@ -1,0 +1,1 @@
+check-observation-age 从标准输入读取 JSON。请在同一对象中提交 context 和 workflow，去掉额外参数。

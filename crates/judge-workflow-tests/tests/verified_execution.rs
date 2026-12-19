@@ -55,6 +55,15 @@ fn version_reports_a_broken_stdout_pipe() {
 }
 
 verus! {
+#[cfg(verus_keep_ghost)]
+fn usage_language_examples() {
+    let zh = policy::commands::chinese_usage("zh_CN");
+    let tag = policy::commands::chinese_usage("zh-CN");
+    let fallback = policy::commands::chinese_usage("");
+    let other = policy::commands::chinese_usage("en_US");
+    assert(zh && tag && !fallback && !other);
+}
+
 
 #[cfg(verus_keep_ghost)]
 fn command_arity_and_run_kind_are_checked_at_the_public_entry() {
