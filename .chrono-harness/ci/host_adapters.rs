@@ -185,7 +185,10 @@ mod native {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        assert!(maintenance_digest_matches(&timer), "setup-maintenance.sh differs from the selected template");
+        assert!(
+            maintenance_digest_matches(&timer),
+            "setup-maintenance.sh differs from the selected template"
+        );
         let digest = Sha256::digest(deployed_tool_installer().as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -378,8 +381,10 @@ mod native {
             false
         ));
         assert!(!setup_matches(
-            &install_only.replace("setup-check-retention.sh', 'sh .chrono-harness/setup-maintenance.sh",
-                "setup-maintenance.sh', 'sh .chrono-harness/setup-check-retention.sh"),
+            &install_only.replace(
+                "setup-check-retention.sh', 'sh .chrono-harness/setup-maintenance.sh",
+                "setup-maintenance.sh', 'sh .chrono-harness/setup-check-retention.sh"
+            ),
             false
         ));
         let reverse = "[tools.'http:chrono-instructions']\n[tasks.harness-setup]\nrun=['mise exec -- chrono-instructions sync-rules --host-root .','sh .chrono-harness/install-tools.sh']";
