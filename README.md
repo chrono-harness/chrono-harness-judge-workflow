@@ -1,34 +1,53 @@
 # chrono-harness-judge-workflow
 
-判断分支、集成证据与退役条件。
+[简体中文](README.zh-CN.md) · [Setup and checks](.chrono-harness/USAGE.md) · [Requirements](spec/catalog.json) · [Contributor guide](CLAUDE.md)
 
-在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，检查按变更验证分支、执行和证书及其消费者。
+Workflow checks branch freshness, integration evidence and retirement conditions. It decides whether a candidate can proceed and verifies delivery against the actual inputs.
 
-## 检查本地分支上下文的有效期
+<a id="检查本地分支上下文的有效期"></a>
+## Check a branch observation
 
-工作树生产者可调用 `chrono-judge-workflow check-observation-age`，通过标准输入提交一份 JSON。
+After [setup](.chrono-harness/USAGE.md), run the standalone query from the repository root. It compares the supplied UTC times and needs no runner.
 
-```json
+```sh
+mise exec -- chrono-judge-workflow check-observation-age <<'JSON'
 {"context":{"branch_started_at":"2026-01-01T00:00:00Z","observed_at":"2026-01-01T01:00:00Z"},"workflow":{"staleness":{"max_age_hours":1}}}
+JSON
 ```
 
-程序只比较调用方给出的 UTC 时间。有效期边界包含等于上限的时刻。有效时退出 0，过期时退出 1，输入或调用有误时退出 2。标准错误保存过期或失败的原因。
+Exactly one hour is valid. Expect exit 0. Change the observation to `01:00:01Z` on the same day to exceed the limit and get exit 1. Invalid input or invocation exits 2. Inspect stderr for the reason.
 
-选择 CI 的 `full_contexts.worktree_origin.source = "github-branch-publication"` 时，宿主在 GitHub 生成的 PR 合并提交上执行集成检查。判官从原始事件和检测报告核对投稿仓库、分支、目标、运行和合并提交的两个父节点。输出保留实际投稿分支，并以 `branch.source = "github-branch-publication"` 标识该次检查。普通本地检出使用宿主登记的工作分支角色。两种来源都执行宿主登记的新鲜度与集成测试检查。
-\n目标分支的原生推送按实际 before/after 执行代码检查。判官核对仓库、目标、检测报告和摘要绑定的上下文，再使用本轮的执行、测试和过渡证据。
+## Recover a rejected candidate
 
-选择支持 `github-fixed-head-publication` 的 [CI 检测器](https://github.com/chrono-harness/chrono-harness-ci/issues/388) 后，同仓 PR 在原目标和分叉点均等于受检基线时，可用检测记录中该 head 的推送时间计龄。判官核对活动、提交与时间顺序，输出保留 `branch_started_at` 和 `head_publication`。例如分支已发布 44 小时，最新提交推送仅 7 秒，年龄即 7 秒。超过宿主时限仍会被拒绝。缺少该推送记录时仍用分支创建时间。
+- For `E_BRANCH_CONTEXT`, check the UTC fields, time order, threshold and original provenance. Keep the actual event and detection report.
+- For `E_BRANCH_STALE`, preserve your changes, rebuild from current `dev` under this host’s policy and recheck. With limits of 3 commits and 24 hours, equality passes the freshness test. Either 4 commits or 25 hours exceeds it.
+- For `E_INTEGRATION_REQUIRED`, supply the required integration result. For `E_INTEGRATION_MISMATCH`, compare base, final tree, registry digest, tools, execution and test results with the actual candidate. Recheck affected inputs.
 
-完整工作流通过项目判官的公开命令解释执行结果和验证收集证据。宿主从 chrono-harness-judge-projects 安装支持 `read-results-v1` 和 `check-collection-v1` 的发行。宿主可以在 tools 登记内用 ID `chrono-judge-projects` 指定 program。使用默认项目判官的宿主直接复用其登记的可执行路径和摘要。两项登记都缺席时，查询使用登记的执行环境 PATH。普通结果和历史凭证均以项目判官输出的规范化结果计算摘要。单独的分支有效期查询可直接运行。
+## How provenance changes the decision
 
-workflow 使用宿主固定的 `chrono-judge-routes` 核对原始执行计划和操作回执。集成证据与交付复核都使用同一发行的 `check-plan-receipts-v1`、`plan-context-v1` 和 `collection-plan-v1`。计划顺序、回执匹配和参数展开由 routes 解释。workflow 核对交付上下文、测试完成情况、收集义务和原始报告，再产生工作流判定。
+A local checkout uses the registered work branch role. With CI setting `full_contexts.worktree_origin.source = "github-branch-publication"`, the host checks the GitHub PR merge commit. Workflow confirms the contributing repository, branch, target, run and both merge parents from the original event and detection report. The output keeps the actual branch and sets `branch.source = "github-branch-publication"`. Both sources require freshness and integration tests.
 
-完整工作流还调用已固定的 registration 发行中的 `workflow-views-v1`。两个端点的原始登记从宿主指定提交读取。registration 解释登记、输入和退役声明，workflow 使用实际执行结果、旧成本和原始报告判定集成与交付。
+With a [CI detector](https://github.com/chrono-harness/chrono-harness-ci/issues/388) supporting `github-fixed-head-publication`, a same-repository PR can use the recorded head push time when both original target and fork point equal the checked baseline. Workflow verifies the activity, commit and chronology, retaining `branch_started_at` and `head_publication`. A 44-hour branch with a valid push 7 seconds ago has an effective age of 7 seconds. Exceeding the limit still fails. Without that push record, age starts at branch creation.
 
-分支历史核对使用 runner 的 `git-facts-v1` 操作 `reachable-difference-count`。两个固定提交分别作为 `include` 和 `exclude`。返回值为仅从前者可达的提交数，计入合并历史的所有父提交。判官用零判断祖先关系，并用同一计数检查落后阈值。本地工作树从原分叉点计数。核验 GitHub 发布来源后，PR 检查计算固定基线中候选尚未包含的提交数。两种来源均须证明原分叉点是共同祖先，浅历史完整，年龄符合宿主阈值。宿主升级工作流判官时须同时选择提供该操作的 runner。
+For a native target push, Workflow checks the actual before/after range. It validates repository, target, detection report and digest-bound context against the event, then checks this run’s execution, test, cost and transition evidence. The global verdict is `push_delta`. Units contribute results. Missing or inconsistent native evidence invalidates the push context.
 
-本仓的生产清单、测试清单和锁文件仅引用本仓与第三方 Rust 包。完整判官从启动环境的 PATH 选择宿主安装的 `chrono-harness`。接受请求后，工作流判官核对该文件的 SHA-256 与请求中的 runner 摘要，随后使用固定的安装路径 读取固定 Git 事实、核对封存请求和原进程回执，并在交付复核期间保护原件。分支有效期查询仍可单独使用。两个提交端点、注册的工具和 SHA-256、证书中的结果摘要及各判官的原始进程继续参与集成与交付判定。
+## Required tools and evidence
 
-交付证书按 registration 返回的有效输入标识核对摘要。无标识字段时核对端点摘要，标记为 `chrono-effective-input-identity/v2` 时核对标识、schema 和端点的联合摘要；未知标识报错。
+| Provider | Responsibility |
+| --- | --- |
+| Projects | Install a release supporting `read-results-v1` and `check-collection-v1` for full workflow. Select the program by tool ID `chrono-judge-projects`, reuse the default judge’s registered path and digest, or use the registered execution PATH when neither exists. Normal results and historical credentials use digests of normalized Projects output. |
+| Routes | Pin one release for `check-plan-receipts-v1`, `plan-context-v1` and `collection-plan-v1` during integration and delivery review. Routes interprets ordering, receipt matches and argument expansion. Workflow checks delivery context, test completion, collection obligations and original reports. |
+| Registration | The pinned `workflow-views-v1` reads original registrations at both host commits and interprets registrations, inputs and retirements. Workflow combines them with actual results, prior costs and original reports. |
+| Runner | Production and test manifests and locks use only local and third-party Rust packages. Full mode finds the installed `chrono-harness` on the launch PATH, checks its SHA-256 against the request, then uses that path for fixed Git facts, sealed requests, original process receipts and protection during delivery review. Both commits, registered tools and hashes, certificate result digests and original judge processes remain part of the decision. |
 
-在实现 PR 中更新本产品能力的行为、验收条件和前置依赖。可在组织入口运行 `mise exec -- chrono-spec list judge-workflow` 浏览本仓条款。[本产品规范](spec/catalog.json) · [SPEC 协议](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md)
+Upgrade with a Runner providing `git-facts-v1` operation `reachable-difference-count`. It counts commits reachable only from `include`, excluding `exclude`, following all merge parents. Zero establishes ancestry in the tested direction. Local worktrees count lag from the original fork. Verified GitHub PRs count baseline commits missing from the candidate. Both must establish a common fork ancestor, sufficient shallow history and acceptable age.
+
+Delivery certificates use Registration’s effective input identity. Without an identity field, check the endpoint digest. For `chrono-effective-input-identity/v2`, check the combined identity, schema and endpoint digest. Unknown identities fail.
+
+## Verify changes
+
+Run `mise exec -- ./check.sh` from the root. The mise configuration pins Verus. Git changes select branch, execution and certificate checks and their consumers.
+
+## Maintain the specification
+
+Update behavior, acceptance and prerequisites in the implementation PR. [The English catalog](spec/catalog.json) supplies criterion bindings. Keep [the Chinese translation](spec/catalog.zh-CN.json) aligned by ID and acceptance order. From the [entry repository](https://github.com/chrono-harness/chrono-harness-main), run `mise exec -- chrono-spec list judge-workflow` to browse its indexed revision. See the [SPEC protocol](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/graph.md).

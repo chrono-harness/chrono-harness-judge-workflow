@@ -1,0 +1,133 @@
+{
+  "schema": 2,
+  "repository": "chrono-harness/chrono-harness-judge-workflow",
+  "requirements": [
+    {
+      "id": "judge-workflow/branch-age-boundary",
+      "title": "接纳正好等于阈值的分支",
+      "behavior": "新鲜度比较使用严格超限条件，并独立核对其他集成及来源义务。",
+      "acceptance": [
+        "配置阈值为 3 个提交和 24 小时时，正好落后 3 个提交且年龄等于 24 小时不触发 E_BRANCH_STALE。"
+      ],
+      "requires": [
+        "judge-workflow/full-host-delivery-certificate"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7129101940",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7129239852"
+      ]
+    },
+    {
+      "id": "judge-workflow/branch-age-exceeded",
+      "title": "拒绝超过宿主阈值的分支",
+      "behavior": "对仍在申请准入的本地工作树和 PR 应用宿主的新鲜度阈值。目标分支推送按已发生的代码变化检查。",
+      "acceptance": [
+        "落后 4 个提交或年龄 25 小时均返回 E_BRANCH_STALE，按该宿主规则从最新 dev 重建并复验。",
+        "原生目标分支推送从已登记的 CI 准备程序读取摘要绑定的报告和 GitHub 事件。只有仓库、目标 ref、非初始事件、before/after、检测报告及 v2 上下文一致时，才接纳 run_kind=push。",
+        "已核验的 GitHub 发布以候选尚未包含的基线提交数判断落后。固定 PR 合并树含有整个基线时返回 0。分叉点始终参加共同祖先与浅历史检查。",
+        "选择固定提交发布来源时，只有同仓、原目标与分叉点均等于受检 PR 基线、检测摘要绑定该 head 的独立推送活动且时间在分支创建与 PR 观察之间，才按该次推送计龄。分支创建记录保持原值。活动冲突则拒绝。没有新活动证据时仍按创建计龄。",
+        "目标分支推送使用实际 before/after 核对执行、测试、成本和过渡证据。全局 verdict 为 push_delta，单元仍只贡献结果。原生来源缺失或失配时拒绝 push 上下文。"
+      ],
+      "requires": [
+        "judge-workflow/full-host-delivery-certificate"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162761854",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/108",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/120",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188"
+      ]
+    },
+    {
+      "id": "judge-workflow/branch-integration-evidence",
+      "title": "验证工作分支和集成交付证据",
+      "behavior": "使用宿主登记的目标分支、稳定性路径和新鲜度政策判断本次候选。须集成时，核对实际 integration_run 的基线、候选树、登记摘要、执行物及测试结果。",
+      "acceptance": [
+        "缺少集成证据返回 E_INTEGRATION_REQUIRED，绑定不符返回 E_INTEGRATION_MISMATCH，超过已登记年龄或提交阈值时报 E_BRANCH_STALE。",
+        "根据宿主显式阈值和固定观察决定是否需重新验证。PR 和异步检查期间维护候选身份；无关工作继续按各自依赖交付。",
+        "选择 GitHub 分支发布来源时，普通投稿的集成身份取自固定 PR 的原始检测和双亲提交。来源和原件不匹配时失败。"
+      ],
+      "details": "start 用宿主登记的安全工作树与临时 fetch ref 固定基线、树、分支和开始时间。reconstruct 使用显式 carry/retire 计划重建选中 DELTA；冲突时保留旧工作、锁、index 和原始失败。在采用 automatic_cleanup 的宿主，临时产物与跨操作复用缓存分别登记，活跃读写者持有使用保护。recover 核验原报告、工作树、锁、HEAD 和已解决 index tree。cleanup-fetch 只用期望 OID 处理原临时 ref 并复核缺失。发生中断时以原 intent 区分已完成、部分写入和未知。rebind 先保全实际 gitfile、残存元数据、工作区及显式 index，再 repair。resume-rebind 沿原计划续跑。所有者判断终态时保留实际存活使用方与受保护业务路径；不能将状态清理或暂存树等同于已合并。",
+      "requires": []
+    },
+    {
+      "id": "judge-workflow/engine-stability-impact",
+      "title": "引擎稳定性改动触发集成",
+      "behavior": "自举引擎的源码命中 stability 登记时，选中相应 integration 验收。",
+      "acceptance": [
+        "只有引擎源码发生变化、没有政策语义变化的候选要求集成，并保持其实际产品分类。"
+      ],
+      "requires": [
+        "judge-workflow/full-host-delivery-certificate",
+        "judge-mixed/mixed-evidence-binding"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/34#issuecomment-7163229746"
+      ]
+    },
+    {
+      "id": "judge-workflow/full-host-delivery-certificate",
+      "title": "在 full 宿主复核集成交付",
+      "behavior": "在实际采用 full 检查的宿主上，从分支观察、集成测试及交付证书回读绑定的源、检查和落地要求。",
+      "acceptance": [
+        "恰等阈值和超过阈值分别得到约定结果。合法证书可交付，替换候选树或必需输入后拒绝。"
+      ],
+      "requires": [
+        "judge-workflow/branch-integration-evidence",
+        "worktree/checkout-reuse"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13"
+      ]
+    },
+    {
+      "id": "judge-workflow/historical-profile-selection",
+      "title": "按固定版本选择历史输入解释",
+      "behavior": "从候选 workflow.json 中明确登记的 historical_profiles 选择与两端实际登记版本匹配的解释方法，并保留原始输入和结果。",
+      "acceptance": [
+        "匹配缺失、歧义或转换未经验证时返回未决或错误，不能采用当下磁盘文件补历史输入。"
+      ],
+      "details": "基线只提供固定历史事实，候选判官负责解释。引用适用的 historical_profiles 和 decoder 身份，并保存实际转换的原始记录、版本映射、专属测试结果和变更前成本。没有预期映射的退役测试保持未决。",
+      "requires": []
+    },
+    {
+      "id": "judge-workflow/integration-identity-mismatch",
+      "title": "发现集成结果与候选不匹配",
+      "behavior": "将已有集成结果与本次判定要求绑定的 base 及最终树逐项比较。",
+      "acceptance": [
+        "更改必需绑定中的 tree 或 base 会返回 E_INTEGRATION_MISMATCH，重新核验受影响输入后再使用结果。"
+      ],
+      "requires": [
+        "judge-workflow/full-host-delivery-certificate",
+        "judge-mixed/mixed-evidence-binding"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162591483"
+      ]
+    },
+    {
+      "id": "judge-workflow/missing-integration",
+      "title": "发现必需集成证据缺失",
+      "behavior": "政策或稳定性改动需要 integration 时，显式 delivery 读取对应固定输入的集成结果。",
+      "acceptance": [
+        "缺少该记录时返回 E_INTEGRATION_REQUIRED，并定位需要集成的路径或规则。"
+      ],
+      "requires": [
+        "judge-workflow/full-host-delivery-certificate",
+        "judge-mixed/mixed-evidence-binding"
+      ],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13",
+        "https://github.com/chrono-harness/chrono-harness-judge-mixed/issues/8",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162591483"
+      ]
+    }
+  ],
+  "deliveries": []
+}

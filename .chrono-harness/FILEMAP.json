@@ -39,6 +39,17 @@
       }
     },
     {
+      "path": "spec/catalog.zh-CN.json",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "spec/catalog.json",
       "owner": "host",
       "surface": "documentation",
@@ -67,6 +78,17 @@
           "to": "test:judge-workflow-tests"
         }
       ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/USAGE.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
       "verification": {
         "role": "data",
         "roots": []
@@ -616,7 +638,29 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/bug.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/bug.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/documentation.zh-CN.yml",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -638,6 +682,17 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/enhancement.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/enhancement.yml",
       "owner": "host",
       "surface": "documentation",
@@ -649,7 +704,29 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/question.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/question.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.zh-CN.md",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -765,7 +842,29 @@
       }
     },
     {
+      "path": "CLAUDE.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "CLAUDE.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "README.zh-CN.md",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -1223,6 +1322,38 @@
       }
     },
     {
+      "path": "crates/judge-workflow/src/usage.txt",
+      "owner": "judge-workflow",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "crates/judge-workflow/src/usage.zh-CN.txt",
+      "owner": "judge-workflow",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "crates/judge-workflow/src/main.rs",
       "owner": "judge-workflow",
       "surface": "product",
@@ -1570,6 +1701,17 @@
             "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
+      }
+    },
+    {
+      "path": "docs/licenses/methodology-attribution.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
