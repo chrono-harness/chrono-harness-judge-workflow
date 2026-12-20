@@ -50,6 +50,71 @@ pub fn ordered_admission(birth: i128, admission: i128, landing: i128) -> (valid:
 
 pub enum ObservationFailure { Stale, Invalid }
 
+pub fn positive_id(id: Option<u64>) -> (ok: bool)
+    ensures ok == (id.is_some() && id.unwrap() > 0),
+{
+    match id { Some(n) => n > 0, None => false }
+}
+
+pub fn required_field_matches(value: Option<&str>, other: Option<&str>) -> (same: bool)
+    ensures same == (value.is_some() && value.unwrap()@.len() > 0
+        && same_field(other, value.unwrap())),
+{
+    match value {
+        Some(v) => !v.is_empty() && context_field_matches(other, v),
+        None => false,
+    }
+}
+
+pub fn detection_bound(schema: Option<&str>, detector: Option<&str>, initial: Option<bool>,
+    detector_initial: Option<bool>, digest: bool, base: bool, candidate: bool) -> (ok: bool)
+    ensures ok == (same_field(schema, "chrono-ci-inputs/v1")
+        && same_field(detector, "chrono-ci-detection/v2")
+        && initial == Some(false) && detector_initial == Some(false)
+        && digest && base && candidate),
+{
+    context_field_matches(schema, "chrono-ci-inputs/v1")
+        && context_field_matches(detector, "chrono-ci-detection/v2")
+        && initial == Some(false) && detector_initial == Some(false)
+        && digest && base && candidate
+}
+
+pub fn publication_target(same_ref: bool, same_repo: bool, published: Option<u64>,
+    target: Option<u64>) -> (ok: bool)
+    ensures ok == (!(same_ref && same_repo) && published.is_some() && published.unwrap() > 0
+        && target.is_some() && target.unwrap() > 0),
+{
+    (!same_ref || !same_repo) && positive_id(published) && positive_id(target)
+}
+
+pub struct PullFacts {
+    pub event: bool, pub source: bool, pub number: Option<u64>,
+    pub head_ref: bool, pub head_repo: bool, pub base_ref: bool, pub base_repo: bool,
+    pub event_head: bool, pub report_head: bool, pub first_parent: bool,
+    pub no_override: bool,
+}
+
+pub fn pull_matches(p: PullFacts) -> (ok: bool)
+    ensures ok == (p.event && p.source && p.number.is_some() && p.number.unwrap() > 0
+        && p.head_ref && p.head_repo && p.base_ref && p.base_repo
+        && p.event_head && p.report_head && p.first_parent && p.no_override),
+{
+    p.event && p.source && positive_id(p.number) && p.head_ref && p.head_repo
+        && p.base_ref && p.base_repo && p.event_head && p.report_head
+        && p.first_parent && p.no_override
+}
+
+pub fn head_clock_allowed(same_repo: bool, target_is_base: bool, fork_is_base: bool,
+    same_head: bool, first_head: bool, activity: Option<u64>,
+    publication: Option<u64>, target: Option<u64>) -> (allowed: bool)
+    ensures allowed == (same_repo && target_is_base && fork_is_base
+        && same_head && !first_head && activity.is_some() && activity.unwrap() > 0
+        && activity != publication && activity != target),
+{
+    same_repo && target_is_base && fork_is_base && same_head && !first_head
+        && positive_id(activity) && activity != publication && activity != target
+}
+
 pub enum RoundSource { Local, Push, Pull, MissingCi }
 
 /// A declared publication needs CI originals. Ordinary local rounds need none.
