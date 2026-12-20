@@ -55,6 +55,45 @@ fn version_reports_a_broken_stdout_pipe() {
 }
 
 verus! {
+#[cfg(verus_keep_ghost)]
+fn failed_finish_overrides_the_verdict_and_push_uses_no_new_clock() {
+    use policy::workflow::{finish_result, refresh_clock, global_selection};
+    let both = finish_result(Err(8u8), Err::<u8, u8>(5u8));
+    let failed = finish_result(Ok(()), Err::<u8, u8>(5u8));
+    let passed = finish_result(Ok::<(), u8>(()), Ok(7u8));
+    assert(both == Err(8u8) && failed == Err(5u8) && passed == Ok(7u8));
+    let push = refresh_clock(true, true);
+    let absent = refresh_clock(false, false);
+    let local = refresh_clock(false, true);
+    assert(!push && !absent && local);
+    let observed = global_selection(Some(&1u8), &2u8);
+    let fallback = global_selection(None, &2u8);
+    assert(*observed == 1 && *fallback == 2);
+}
+
+#[cfg(verus_keep_ghost)]
+fn usage_language_examples() {
+    proof {
+        reveal_strlit("en");
+        reveal_strlit("zh");
+        reveal_strlit("fr");
+        reveal_strlit("");
+    }
+    let first = policy::commands::usage_locale(Some("en"), Some("zh"), Some("fr"));
+    let second = policy::commands::usage_locale(Some(""), Some("zh"), Some("en"));
+    let last = policy::commands::usage_locale(None, Some(""), Some("fr"));
+    let empty = policy::commands::usage_locale(None, None, None);
+    assert(first@ == "en"@ && second@ == "zh"@ && last@ == "fr"@ && empty@ == ""@);
+    let failed = policy::commands::output_result(Err(17u8));
+    let passed = policy::commands::output_result::<u8>(Ok(()));
+    assert(failed == (2u8, Some(17u8)) && passed == (0u8, None));
+    let zh = policy::commands::chinese_usage("zh_CN");
+    let tag = policy::commands::chinese_usage("zh-CN");
+    let fallback = policy::commands::chinese_usage("");
+    let other = policy::commands::chinese_usage("en_US");
+    assert(zh && tag && !fallback && !other);
+}
+
 
 #[cfg(verus_keep_ghost)]
 fn command_arity_and_run_kind_are_checked_at_the_public_entry() {

@@ -72,6 +72,7 @@ pub struct Context {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d9e6c3344a2a3d2ad21553393bdbeb16c2c51571211e509f0b673936963d7a39 Decode plan-context-v1 and pass its ordered key comparison and request ID to context_matches.
 pub fn context(
     caller: &Request,
     registry: &Registry,
@@ -94,6 +95,7 @@ pub fn context(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary f334387ffa36ae23d9b0d467e85f707db55b7ff984046e412438913291b3fb0b Encode the selected keys and the two plans for collection-plan-v1 and decode the runner reply.
 pub fn collection(
     req: &Request,
     registry: &Registry,

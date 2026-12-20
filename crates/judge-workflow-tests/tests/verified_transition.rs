@@ -16,6 +16,13 @@ verus! {
 
 #[cfg(verus_keep_ghost)]
 fn only_an_actual_version_transition_is_returned_with_both_values() {
+    let exact = policy::transition::matches_versions(Some(2), Some(4), 2, 4);
+    let backward_pair = policy::transition::matches_versions(Some(4), Some(2), 2, 4);
+    let missing_to = policy::transition::matches_versions(Some(2), None, 2, 4);
+    assert(exact && !backward_pair && !missing_to);
+    let name = policy::transition::retired_id(Some("case"));
+    let invalid = policy::transition::retired_id(None);
+    assert(name.unwrap()@ == "case"@ && invalid.unwrap_err()@ == "invalid removed test identity"@);
     let same = policy::transition::schema_change(7, 7);
     let forward = policy::transition::schema_change(2, 4);
     let backward = policy::transition::schema_change(4, 2);

@@ -3,6 +3,24 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn finish_result<T, E>(finish: Result<(), E>, verdict: Result<T, E>) -> (out: Result<T, E>)
+    ensures out == match finish { Ok(()) => verdict, Err(e) => Err(e) },
+{
+    match finish { Ok(()) => verdict, Err(e) => Err(e) }
+}
+
+pub fn refresh_clock(push: bool, available: bool) -> (refresh: bool)
+    ensures refresh == (!push && available),
+{
+    available && !push
+}
+
+pub fn global_selection<'a, T>(prior: Option<&'a T>, impact: &'a T) -> (selected: &'a T)
+    ensures selected == match prior { Some(value) => value, None => impact },
+{
+    match prior { Some(value) => value, None => impact }
+}
+
 pub enum RunKind { Integration, Delivery, Push }
 
 pub fn run_kind(kind: Option<&str>, integration_branch: bool, native_push: bool) -> (run: Option<RunKind>)
@@ -61,7 +79,7 @@ use crate::verified_execution::{GlobalMode, VerdictMode};
 #[cfg(not(verus_keep_ghost))]
 pub use branch::{
     BranchHistoryOrigin, branch, check_observation_age, current_observation_age, history_distance,
-    native_push_target, observation_age, published_round,
+    native_push_target, observation_age, published_round, registered_target,
 };
 #[cfg(not(verus_keep_ghost))]
 mod facts;
@@ -75,6 +93,7 @@ use crate::wire::{Request, Status};
 use serde_json::{Value, json as value};
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary effbdca625074edaeaaa5dab32eb9de140766122e05ad35b3f8884451ea8c452 Connect the JSON streams and runner sessions to admitted_request, finish_result and classify_error.
 pub fn evaluate_original(
     input: impl std::io::Read,
     mut output: impl std::io::Write,
@@ -101,7 +120,7 @@ pub fn evaluate_original(
         result
     };
     let result = run();
-    let (status, findings) = match request.finish().and(result) {
+    let (status, findings) = match finish_result(request.finish(), result) {
         Ok(verdict) => {
             outputs.insert("workflow".into(), verdict);
             (Status::Pass, Vec::new())
@@ -124,6 +143,7 @@ pub fn evaluate_original(
     .map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 48f8765ff056cb41d4c479c8aeb4c9dc9b84755503fd72429845b2d328c1bd0c Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode and global_selection.
 fn evaluate(
     req: &Request,
     reader: &facts::Reader,
@@ -143,14 +163,14 @@ fn evaluate(
     ) {
         return Err("E_BRANCH_CONTEXT: workflow requires matching explicit v2 context".into());
     }
-    let round = branch::native_round(req, reader, &ctx, &b.workflow)?;
+    let round = branch::native_round(req, reader, &ctx, &b.workflow, &b.config)?;
     let native_push = round.push_target.is_some();
     let mut state = match &round.push_target {
         Some(target) => value!({"kind":"push","source":"push-before-after","branch_ref":target}),
         None => branch::with_reader(reader, &req.candidate.commit, &ctx, &b.workflow, &round)?,
     };
     let observation = &req.observations["preparation"]["result"]["evidence"]["current_observation"];
-    if !native_push && !observation.is_null() {
+    if refresh_clock(native_push, !observation.is_null()) {
         if !verified_branch::context_field_matches(
             observation["context_digest"].as_str(),
             &req.context.sha256,
@@ -190,14 +210,13 @@ fn evaluate(
     let mode = match verified_execution::verdict_mode(unit, kind, required) {
         VerdictMode::Global(mode) => mode,
         VerdictMode::Contribution(unit) => {
-            let global_selected = req
+            let prior = req
                 .prior_results
                 .iter()
-                .find_map(|result| result.outputs.get("global_selected"))
-                .cloned()
-                .unwrap_or_else(|| impact["tests"].clone());
+                .find_map(|result| result.outputs.get("global_selected"));
+            let global_selected = global_selection(prior, &impact["tests"]);
             let selected: std::collections::BTreeSet<String> =
-                serde_json::from_value(global_selected.clone())
+                serde_json::from_value((*global_selected).clone())
                     .map_err(|e| format!("E_WORKFLOW_INPUT: global selection: {e}"))?;
             let required_units:Vec<String>=req.evidence(value!({"operation":"required-units","units":req.observations["execution_units"]["units"],"selected":selected})).map_err(|e|format!("E_WORKFLOW_INPUT: execution units: {e}"))?;
             return Ok(value!({

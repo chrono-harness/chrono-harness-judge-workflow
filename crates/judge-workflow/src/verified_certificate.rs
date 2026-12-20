@@ -12,6 +12,33 @@ pub mod producer;
 
 verus! {
 
+pub enum Encoding { Plain, Scoped, Unsupported }
+
+pub fn report_encoding(present: bool, format: Option<&str>) -> (encoding: Encoding)
+    ensures encoding == if !present { Encoding::Plain }
+        else if format.is_some() && format.unwrap()@ == "chrono-scoped-report/v1"@ {
+            Encoding::Scoped
+        } else { Encoding::Unsupported },
+{
+    if !present { return Encoding::Plain; }
+    match format {
+        Some(name) if name == "chrono-scoped-report/v1" => Encoding::Scoped,
+        _ => Encoding::Unsupported,
+    }
+}
+
+pub fn integration_branch(kind: Option<&str>) -> (ok: bool)
+    ensures ok == (kind.is_some() && kind.unwrap()@ == "integration"@),
+{
+    match kind { Some(k) => k == "integration", None => false }
+}
+
+pub fn producer_tree(actual: &str, expected: &str) -> (ok: bool)
+    ensures ok == (actual@ == expected@),
+{
+    actual == expected
+}
+
 /// Wire order for the fields compared before reconstructing the producer's results.
 pub fn binding_fields() -> (fields: [&'static str; 8])
     ensures fields[0]@ == "base"@, fields[1]@ == "candidate_tree"@,

@@ -13,6 +13,20 @@ use vstd::vpanic as panic;
 
 verus! {
 
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn a_missing_encoding_is_distinct_from_null_or_unknown() {
+    use policy::{report_encoding, Encoding};
+    expect(matches!(report_encoding(false, None), Encoding::Plain));
+    expect(matches!(report_encoding(true, None), Encoding::Unsupported));
+    expect(matches!(report_encoding(true, Some("other")), Encoding::Unsupported));
+    expect(matches!(report_encoding(true, Some("chrono-scoped-report/v1")), Encoding::Scoped));
+    expect(policy::integration_branch(Some("integration")));
+    expect(!policy::integration_branch(Some("feature")));
+    expect(!policy::integration_branch(None));
+    expect(policy::producer_tree("abc", "abc"));
+    expect(!policy::producer_tree("abc", "def"));
+}
+
 fn expect(condition: bool) requires condition {
     if !condition { panic!(); }
 }

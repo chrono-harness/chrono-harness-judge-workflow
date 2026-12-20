@@ -1,0 +1,1 @@
+check-observation-age reads JSON from stdin. Pass context and workflow in one object with no extra arguments.

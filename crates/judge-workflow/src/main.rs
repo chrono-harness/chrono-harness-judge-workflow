@@ -3,7 +3,50 @@
 use std::io::Write;
 use vstd::prelude::*;
 
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary c548a719856689d870499ceca9ca176b1917e7ec789caf4cc30498e326b4a734 Read locale environment variables and return the help file selected by usage_locale and chinese_usage.
+fn usage_text() -> &'static str {
+    let all = std::env::var("LC_ALL").ok();
+    let messages = std::env::var("LC_MESSAGES").ok();
+    let lang = std::env::var("LANG").ok();
+    let locale = usage_locale(all.as_deref(), messages.as_deref(), lang.as_deref());
+    let language = locale.split(['.', '@']).next().unwrap_or_default();
+    if chinese_usage(language) {
+        include_str!("usage.zh-CN.txt")
+    } else {
+        include_str!("usage.txt")
+    }
+}
+
 verus! {
+pub open spec fn has_locale(value: Option<&str>) -> bool {
+    value.is_some() && value.unwrap()@.len() > 0
+}
+
+pub fn usage_locale<'a>(all: Option<&'a str>, messages: Option<&'a str>, lang: Option<&'a str>)
+    -> (locale: &'a str)
+    ensures locale@ == if has_locale(all) { all.unwrap()@ }
+        else if has_locale(messages) { messages.unwrap()@ }
+        else if has_locale(lang) { lang.unwrap()@ } else { ""@ },
+{
+    if let Some(v) = all { if !v.is_empty() { return v; } }
+    if let Some(v) = messages { if !v.is_empty() { return v; } }
+    if let Some(v) = lang { if !v.is_empty() { return v; } }
+    ""
+}
+
+pub fn output_result<E>(result: Result<(), E>) -> (out: (u8, Option<E>))
+    ensures out == match result { Ok(()) => (0u8, None), Err(e) => (2u8, Some(e)) },
+{
+    match result { Ok(()) => (0, None), Err(e) => (2, Some(e)) }
+}
+
+pub fn chinese_usage(language: &str) -> (chinese: bool)
+    ensures chinese == (language@ == "zh"@ || language@ == "zh_CN"@ || language@ == "zh-CN"@),
+{
+    str::eq(language, "zh") || str::eq(language, "zh_CN") || str::eq(language, "zh-CN")
+}
+
 pub enum Command { Version, Age, Usage, Evaluate, Delegate }
 
 /// Unrecognized arguments, including platform-native non-UTF-8 values, go to the runner.
@@ -27,17 +70,17 @@ pub fn select_command(first: Option<&str>, count: usize) -> (command: Command)
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 7fa7f85f39873008d989fc9a74a9e6fd9e946329b732bdbb9fe36993a4b5d516 Write the diagnostic from output_result to stderr and convert its code to an OS exit status.
 fn output_status(result: Result<(), String>) -> std::process::ExitCode {
-    match result {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(error) => {
-            let _ = writeln!(std::io::stderr().lock(), "{error}");
-            2.into()
-        }
+    let (code, diagnostic) = output_result(result);
+    if let Some(error) = diagnostic {
+        let _ = writeln!(std::io::stderr().lock(), "{error}");
     }
+    code.into()
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 642fc40a08a67cc6d9b5d1d881f44d278fcc714f6a4c1e5d5d558132547f4c36 Read OS arguments and dispatch select_command to the version stream, age reader, workflow evaluator or runner exec.
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match select_command(args.first().and_then(|value| value.to_str()), args.len()) {
@@ -50,7 +93,7 @@ fn main() -> std::process::ExitCode {
             return output_status(result);
         }
         Command::Usage => {
-            eprintln!("E_USAGE: check-observation-age reads JSON from stdin");
+            eprint!("E_USAGE: {}", usage_text());
             return 2.into();
         }
         Command::Age => {

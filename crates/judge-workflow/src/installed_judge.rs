@@ -2,6 +2,18 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn executable_entry(regular: bool, access: Option<i32>) -> (ok: bool)
+    ensures ok == (regular && access == Some(0i32)),
+{
+    regular && access == Some(0i32)
+}
+
+pub fn resolved_path(matches: Option<bool>) -> (ok: bool)
+    ensures ok == (matches == Some(true)),
+{
+    matches == Some(true)
+}
+
 /// Stop at the first entry the operating system reports as executable.
 pub fn first_executable<F: Fn(usize) -> bool>(
     count: usize, executable: F,
@@ -33,15 +45,20 @@ use std::path::Path;
 /// The runner records the resolved executable. Re-resolve the registered path
 /// when binding the observation so a missing or redirected link fails closed.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary d5d13421e24b7d9dd90b612a4064c145b4d034b71c1a42acf6ace9f1800a9d7e Resolve the installed path on the filesystem and pass its equality observation to resolved_path.
 pub(crate) fn matches(root: &Path, registered: &str, observed: &Path) -> bool {
-    root.join(registered)
-        .canonicalize()
-        .is_ok_and(|target| target == observed)
+    resolved_path(
+        root.join(registered)
+            .canonicalize()
+            .ok()
+            .map(|target| target == observed),
+    )
 }
 
 /// Resolve the delegated runner once in the judge's launch directory. A release
 /// may be a separate installation of the same bytes on the current machine.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary aadb48684bf5c28d38e3a8c1656264eb662516eb1bd699eff400dd3967810b12 Read PATH and the selected file for first_executable and bind_digest, retaining native I/O errors.
 pub(crate) fn bound_runner(
     root: &Path,
     search: &std::ffi::OsStr,
@@ -76,14 +93,17 @@ pub(crate) fn bound_runner(
 /// Ask the kernel about execution for this process, including its effective
 /// identity and the filesystem's access-control policy.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary f8a8129479a0defb60a616ae640f41473091f584e8786e23f2bdf50426cf2c95 Report regular-file metadata and faccessat with effective credentials to executable_entry.
 fn executable_for_judge(path: &Path) -> bool {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
-    if !path.is_file() {
-        return false;
-    }
-    let Ok(name) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
+    let regular = path.is_file();
+    let access = if regular {
+        CString::new(path.as_os_str().as_bytes()).ok().map(|name| {
+            // SAFETY: name is NUL-terminated and remains alive for the syscall.
+            unsafe { libc::faccessat(libc::AT_FDCWD, name.as_ptr(), libc::X_OK, libc::AT_EACCESS) }
+        })
+    } else {
+        None
     };
-    // SAFETY: name is NUL-terminated and remains alive for the syscall.
-    unsafe { libc::faccessat(libc::AT_FDCWD, name.as_ptr(), libc::X_OK, libc::AT_EACCESS) == 0 }
+    executable_entry(regular, access)
 }

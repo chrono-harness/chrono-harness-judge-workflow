@@ -3,6 +3,12 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn exit_code(installed: bool) -> (code: u8)
+    ensures code == if installed { 0u8 } else { 1u8 },
+{
+    if installed { 0 } else { 1 }
+}
+
 #[derive(PartialEq, Eq)]
 pub enum PolicyAction {
     Initialize,
@@ -71,6 +77,7 @@ mod native {
 }
 "#;
 
+    // verus-boundary 43ffa9f56b1f2c5b753404797c6020da379fe916d3172abe61317f8bfd4bc43d Adapt symlink_metadata and NotFound to policy_action while preserving OS errors.
     fn inspect(path: &Path) -> io::Result<PolicyAction> {
         let regular_file = match fs::symlink_metadata(path) {
             Ok(metadata) => Some(metadata.is_file()),
@@ -80,6 +87,7 @@ mod native {
         Ok(policy_action(regular_file))
     }
 
+    // verus-boundary cc1bef229ffee52f56f0a89b7f847d6ec72fbf822259dbfc1a4b3d0da8971227 Perform the temporary-file write and hard-link publication selected by policy_action and publication_accepted.
     pub fn initialize(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         match inspect(path)? {
             PolicyAction::Preserve => return Ok(()),
@@ -117,12 +125,12 @@ mod native {
 
 #[cfg(not(verus_keep_ghost))]
 #[allow(dead_code)]
+// verus-boundary 0920b371953a8e4b1a3e9069d59673a1b9c34b001b9955845ee8cb6029f0d0d6 Write the native initializer error on stderr and return the proved exit_code.
 fn main() -> std::process::ExitCode {
-    match native::initialize(std::path::Path::new(".chrono-harness/retention.json")) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::ExitCode::FAILURE
-        }
+    let result = native::initialize(std::path::Path::new(".chrono-harness/retention.json"));
+    let code = exit_code(result.is_ok());
+    if let Err(error) = result {
+        eprintln!("{error}");
     }
+    code.into()
 }

@@ -39,6 +39,17 @@
       }
     },
     {
+      "path": "spec/catalog.zh-CN.json",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "spec/catalog.json",
       "owner": "host",
       "surface": "documentation",
@@ -67,6 +78,17 @@
           "to": "test:judge-workflow-tests"
         }
       ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/USAGE.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
       "verification": {
         "role": "data",
         "roots": []
@@ -105,6 +127,10 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:judge-workflow"
+        },
         {
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
@@ -224,6 +250,10 @@
       "cost": "unmeasured",
       "edges": [
         {
+          "kind": "runtime-input",
+          "to": "project:judge-workflow"
+        },
+        {
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
         }
@@ -336,6 +366,27 @@
     },
     {
       "path": ".chrono-harness/install-tools.sh",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": ".chrono-harness/ci/host_adapters.rs",
+            "operation": "verify.host-adapters"
+          }
+        ]
+      }
+    },
+    {
+      "path": ".chrono-harness/setup-maintenance.sh",
       "owner": "host",
       "surface": "product",
       "cost": "unmeasured",
@@ -562,6 +613,38 @@
       }
     },
     {
+      "path": ".chrono-harness/maintenance-worker.toml",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".chrono-harness/cleanup.json",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".config/mise/conf.d/.gitignore",
       "owner": "host",
       "surface": "product",
@@ -616,7 +699,29 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/bug.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/bug.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/documentation.zh-CN.yml",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -638,6 +743,17 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/enhancement.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/enhancement.yml",
       "owner": "host",
       "surface": "documentation",
@@ -649,7 +765,29 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/question.zh-CN.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/question.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.zh-CN.md",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -765,7 +903,29 @@
       }
     },
     {
+      "path": "CLAUDE.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": "CLAUDE.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "README.zh-CN.md",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -1089,10 +1249,6 @@
           {
             "path": "crates/judge-workflow/src/verified_branch.rs",
             "operation": "verify.judge-workflow"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_branch.rs",
-            "operation": "verify.judge-workflow-tests"
           }
         ]
       }
@@ -1114,10 +1270,6 @@
           {
             "path": "crates/judge-workflow/src/verified_certificate.rs",
             "operation": "verify.judge-workflow-certificate"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_certificate.rs",
-            "operation": "verify.judge-workflow-certificate-tests"
           }
         ]
       }
@@ -1139,10 +1291,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1164,10 +1312,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1189,10 +1333,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1214,12 +1354,40 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
+      }
+    },
+    {
+      "path": "crates/judge-workflow/src/usage.txt",
+      "owner": "judge-workflow",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": "crates/judge-workflow/src/usage.zh-CN.txt",
+      "owner": "judge-workflow",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
@@ -1239,10 +1407,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1264,10 +1428,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1289,10 +1449,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1314,10 +1470,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1339,10 +1491,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1364,10 +1512,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1389,10 +1533,6 @@
           {
             "path": "crates/judge-workflow/src/verified_transition.rs",
             "operation": "verify.judge-workflow-transition"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_transition.rs",
-            "operation": "verify.judge-workflow-transition-tests"
           }
         ]
       }
@@ -1414,10 +1554,6 @@
           {
             "path": "crates/judge-workflow/src/verified_branch.rs",
             "operation": "verify.judge-workflow"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_branch.rs",
-            "operation": "verify.judge-workflow-tests"
           }
         ]
       }
@@ -1439,10 +1575,6 @@
           {
             "path": "crates/judge-workflow/src/verified_certificate.rs",
             "operation": "verify.judge-workflow-certificate"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_certificate.rs",
-            "operation": "verify.judge-workflow-certificate-tests"
           }
         ]
       }
@@ -1464,10 +1596,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1489,10 +1617,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1514,10 +1638,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1539,10 +1659,6 @@
           {
             "path": "crates/judge-workflow/src/verified_transition.rs",
             "operation": "verify.judge-workflow-transition"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_transition.rs",
-            "operation": "verify.judge-workflow-transition-tests"
           }
         ]
       }
@@ -1564,12 +1680,19 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
+      }
+    },
+    {
+      "path": "docs/licenses/methodology-attribution.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
       }
     },
     {
@@ -1849,6 +1972,16 @@
     },
     {
       "kind": "runtime-input",
+      "from": "tool:chrono-judge-registration",
+      "to": "project:judge-workflow-tests"
+    },
+    {
+      "kind": "runtime-input",
+      "from": "input:chrono-judge-registration",
+      "to": "project:judge-workflow-tests"
+    },
+    {
+      "kind": "runtime-input",
       "from": "tool:verus",
       "to": "project:judge-workflow"
     },
@@ -1986,6 +2119,7 @@
   "execution_plans": {
     "test:judge-workflow-tests": {
       "operations": [
+        "validate.workflow-contracts",
         "verify.judge-workflow",
         "verify.judge-workflow-evidence",
         "verify.judge-workflow-execution",

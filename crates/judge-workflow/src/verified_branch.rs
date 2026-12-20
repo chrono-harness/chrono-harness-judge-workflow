@@ -50,6 +50,185 @@ pub fn ordered_admission(birth: i128, admission: i128, landing: i128) -> (valid:
 
 pub enum ObservationFailure { Stale, Invalid }
 
+pub fn positive_id(id: Option<u64>) -> (ok: bool)
+    ensures ok == (id.is_some() && id.unwrap() > 0),
+{
+    match id { Some(n) => n > 0, None => false }
+}
+
+pub fn required_field_matches(value: Option<&str>, other: Option<&str>) -> (same: bool)
+    ensures same == (value.is_some() && value.unwrap()@.len() > 0
+        && same_field(other, value.unwrap())),
+{
+    match value {
+        Some(v) => !v.is_empty() && context_field_matches(other, v),
+        None => false,
+    }
+}
+
+pub fn detection_bound(schema: Option<&str>, detector: Option<&str>, initial: Option<bool>,
+    detector_initial: Option<bool>, digest: bool, base: bool, candidate: bool) -> (ok: bool)
+    ensures ok == (same_field(schema, "chrono-ci-inputs/v1")
+        && same_field(detector, "chrono-ci-detection/v2")
+        && initial == Some(false) && detector_initial == Some(false)
+        && digest && base && candidate),
+{
+    context_field_matches(schema, "chrono-ci-inputs/v1")
+        && context_field_matches(detector, "chrono-ci-detection/v2")
+        && initial == Some(false) && detector_initial == Some(false)
+        && digest && base && candidate
+}
+
+pub fn publication_target(same_ref: bool, same_repo: bool, published: Option<u64>,
+    target: Option<u64>) -> (ok: bool)
+    ensures ok == (!(same_ref && same_repo) && published.is_some() && published.unwrap() > 0
+        && target.is_some() && target.unwrap() > 0),
+{
+    (!same_ref || !same_repo) && positive_id(published) && positive_id(target)
+}
+
+pub struct PullFacts {
+    pub event: bool, pub source: bool, pub number: Option<u64>,
+    pub head_ref: bool, pub head_repo: bool, pub base_ref: bool, pub base_repo: bool,
+    pub event_head: bool, pub report_head: bool, pub first_parent: bool,
+    pub no_override: bool,
+}
+
+pub fn pull_matches(p: PullFacts) -> (ok: bool)
+    ensures ok == (p.event && p.source && p.number.is_some() && p.number.unwrap() > 0
+        && p.head_ref && p.head_repo && p.base_ref && p.base_repo
+        && p.event_head && p.report_head && p.first_parent && p.no_override),
+{
+    p.event && p.source && positive_id(p.number) && p.head_ref && p.head_repo
+        && p.base_ref && p.base_repo && p.event_head && p.report_head
+        && p.first_parent && p.no_override
+}
+
+pub fn head_clock_allowed(same_repo: bool, target_is_base: bool, fork_is_base: bool,
+    same_head: bool, first_head: bool, activity: Option<u64>,
+    publication: Option<u64>, target: Option<u64>) -> (allowed: bool)
+    ensures allowed == (same_repo && target_is_base && fork_is_base
+        && same_head && !first_head && activity.is_some() && activity.unwrap() > 0
+        && activity != publication && activity != target),
+{
+    same_repo && target_is_base && fork_is_base && same_head && !first_head
+        && positive_id(activity) && activity != publication && activity != target
+}
+
+pub enum RoundSource { Local, Push, Pull, MissingCi }
+
+/// A declared publication needs CI originals. Ordinary local rounds need none.
+pub fn round_source(ci: bool, event: Option<&str>, source: Option<&str>, published: bool)
+    -> (round: RoundSource)
+    ensures round == if ci && same_field(event, "push") && same_field(source, "push-before-after") {
+        RoundSource::Push
+    } else if !published { RoundSource::Local }
+    else if ci { RoundSource::Pull } else { RoundSource::MissingCi },
+{
+    if ci && context_field_matches(event, "push") && context_field_matches(source, "push-before-after") {
+        RoundSource::Push
+    } else if !published { RoundSource::Local }
+    else if ci { RoundSource::Pull } else { RoundSource::MissingCi }
+}
+
+pub fn replay_matches(same_event: bool, same_source: bool) -> (ok: bool)
+    ensures ok == (same_event && same_source),
+{
+    same_event && same_source
+}
+
+/// Secondary targets require both the candidate's fixed provider and its detector.
+pub fn integration_target(bound: bool, suffix: bool, listed: bool, provider: &str,
+    observed: Option<&str>, detected: Option<&str>) -> (ok: bool)
+    ensures ok == (bound && suffix && listed && same_field(observed, provider)
+        && same_field(detected, provider)),
+{
+    bound && suffix && listed && context_field_matches(observed, provider)
+        && context_field_matches(detected, provider)
+}
+
+pub fn producer_consistent(published: bool, has_push: bool, same_push: bool) -> (ok: bool)
+    ensures ok == (same_push && (has_push ==> published)),
+{
+    same_push && (!has_push || published)
+}
+
+/// A later attempt may reuse an earlier detection from the same run.
+pub fn native_run_matches(same_repository: bool, same_run: bool, id: Option<u64>,
+    detected: Option<u64>, job: Option<u64>) -> (ok: bool)
+    ensures ok == (same_repository && same_run && id.is_some() && id.unwrap() > 0
+        && detected.is_some() && job.is_some() && 0 < detected.unwrap() <= job.unwrap()),
+{
+    match (id, detected, job) {
+        (Some(n), Some(d), Some(j)) => same_repository && same_run && n > 0 && d > 0 && d <= j,
+        _ => false,
+    }
+}
+
+pub struct PushRange<'a> {
+    pub event: Option<&'a str>,
+    pub source: Option<&'a str>,
+    pub initial: Option<bool>,
+    pub base: Option<&'a str>,
+    pub candidate: Option<&'a str>,
+    pub head: Option<&'a str>,
+}
+
+pub open spec fn fixed_push(r: PushRange, base: &str, candidate: &str) -> bool {
+    same_field(r.event, "push") && same_field(r.source, "push-before-after")
+        && r.initial == Some(false) && same_field(r.base, base)
+        && same_field(r.candidate, candidate) && same_field(r.head, candidate)
+}
+
+pub fn matches_push(r: PushRange, base: &str, candidate: &str) -> (ok: bool)
+    ensures ok == fixed_push(r, base, candidate),
+{
+    context_field_matches(r.event, "push") && context_field_matches(r.source, "push-before-after")
+        && r.initial == Some(false) && context_field_matches(r.base, base)
+        && context_field_matches(r.candidate, candidate) && context_field_matches(r.head, candidate)
+}
+
+pub struct PushInputs<'a> {
+    pub operation: Option<&'a str>,
+    pub kind: Option<&'a str>,
+    pub dev_tip: Option<&'a str>,
+    pub report_schema: Option<&'a str>,
+    pub detector_schema: Option<&'a str>,
+    pub digest: Option<&'a str>,
+    pub report: PushRange<'a>,
+    pub detection: PushRange<'a>,
+}
+
+pub struct PushEvent<'a> {
+    pub branch: Option<&'a str>,
+    pub repository: Option<&'a str>,
+    pub before: Option<&'a str>,
+    pub after: Option<&'a str>,
+    pub created: Option<bool>,
+    pub deleted: Option<bool>,
+}
+
+pub fn push_bound(i: PushInputs, e: PushEvent, digest: &str, branch: &str,
+    repository: &str, base: &str, candidate: &str) -> (ok: bool)
+    ensures ok == (same_field(i.operation, "validate.delta") && same_field(i.kind, "push")
+        && same_field(i.dev_tip, base) && same_field(i.report_schema, "chrono-ci-inputs/v1")
+        && same_field(i.detector_schema, "chrono-ci-detection/v2") && same_field(i.digest, digest)
+        && fixed_push(i.report, base, candidate) && fixed_push(i.detection, base, candidate)
+        && same_field(e.branch, branch) && same_field(e.repository, repository)
+        && same_field(e.before, base) && same_field(e.after, candidate)
+        && e.created == Some(false) && e.deleted == Some(false)),
+{
+    context_field_matches(i.operation, "validate.delta") && context_field_matches(i.kind, "push")
+        && context_field_matches(i.dev_tip, base)
+        && context_field_matches(i.report_schema, "chrono-ci-inputs/v1")
+        && context_field_matches(i.detector_schema, "chrono-ci-detection/v2")
+        && context_field_matches(i.digest, digest)
+        && matches_push(i.report, base, candidate) && matches_push(i.detection, base, candidate)
+        && context_field_matches(e.branch, branch) && context_field_matches(e.repository, repository)
+        && context_field_matches(e.before, base) && context_field_matches(e.after, candidate)
+        && e.created == Some(false) && e.deleted == Some(false)
+}
+
 pub fn observation_exit(failure: ObservationFailure) -> (code: u8)
     ensures code == if failure is Stale { 1u8 } else { 2u8 },
 {
@@ -140,6 +319,12 @@ pub fn age_within_limit(age_ns: u64, max_age_ns: u64) -> (allowed: bool)
     age_ns <= max_age_ns
 }
 
+pub fn assess_age(age_ns: u64, max_age_ns: u64) -> (decision: Result<(), ObservationFailure>)
+    ensures decision == if age_ns <= max_age_ns { Ok(()) } else { Err(ObservationFailure::Stale) },
+{
+    if age_within_limit(age_ns, max_age_ns) { Ok(()) } else { Err(ObservationFailure::Stale) }
+}
+
 /// RFC 3339 parsing supplies the offset in seconds and absolute timestamps.
 pub fn is_utc_offset(seconds: i32) -> (valid: bool)
     ensures valid == (seconds == 0),
@@ -188,6 +373,32 @@ pub fn fork_is_common(in_dev: bool, in_candidate: bool) -> (common: bool)
     ensures common == (in_dev && in_candidate),
 {
     in_dev && in_candidate
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy))]
+pub enum BranchHistoryOrigin<'a> {
+    Worktree(&'a str),
+    GitHubPublication(&'a str),
+}
+
+/// Preserve the fork as the ancestry anchor for either source.
+pub fn history_endpoints<'a>(origin: BranchHistoryOrigin<'a>, candidate: &'a str)
+    -> (pair: (&'a str, &'a str))
+    ensures match origin {
+        BranchHistoryOrigin::Worktree(fork) => pair == (fork, fork),
+        BranchHistoryOrigin::GitHubPublication(fork) => pair == (fork, candidate),
+    },
+{
+    match origin {
+        BranchHistoryOrigin::Worktree(fork) => (fork, fork),
+        BranchHistoryOrigin::GitHubPublication(fork) => (fork, candidate),
+    }
+}
+
+pub fn reachable_from_tip(difference: usize) -> (contains: bool)
+    ensures contains == (difference == 0),
+{
+    difference == 0
 }
 
 }

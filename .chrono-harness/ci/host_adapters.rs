@@ -3,47 +3,63 @@
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, vpanic as panic};
+use vstd::prelude::*;
 
 #[path = "setup_retention.rs"]
 mod setup_retention;
 
 verus! {
-#[cfg_attr(not(verus_keep_ghost), test)]
-fn retention_initializer_distinguishes_absent_files_and_other_entries() {
-    use setup_retention::{PolicyAction, policy_action, publication_accepted};
+fn retention_cases() -> (passed: bool)
+    ensures passed,
+{
+    use setup_retention::{PolicyAction, policy_action, publication_accepted, exit_code};
     let missing = policy_action(None);
     let present = policy_action(Some(true));
     let other = policy_action(Some(false));
-    expect_retention(matches!(missing, PolicyAction::Initialize));
-    expect_retention(matches!(present, PolicyAction::Preserve));
-    expect_retention(matches!(other, PolicyAction::Reject));
-    expect_retention(publication_accepted(true, None));
-    expect_retention(publication_accepted(false, Some(present)));
-    expect_retention(!publication_accepted(false, Some(other)));
-    expect_retention(!publication_accepted(false, Some(missing)));
-    expect_retention(!publication_accepted(false, None));
+    matches!(missing, PolicyAction::Initialize)
+        && matches!(present, PolicyAction::Preserve)
+        && matches!(other, PolicyAction::Reject)
+        && publication_accepted(true, None)
+        && publication_accepted(false, Some(present))
+        && !publication_accepted(false, Some(other))
+        && !publication_accepted(false, Some(missing))
+        && !publication_accepted(false, None)
+        && exit_code(true) == 0 && exit_code(false) == 1
 }
 
-fn expect_retention(actual: bool)
-    requires actual,
+pub fn setup_keys(tool: bool, requested: bool, extra: bool) -> (accepted: bool)
+    ensures accepted == (tool == requested && !extra),
 {
-    if !actual { panic!(); }
+    tool == requested && !extra
 }
 
-/// A mise setup installs tools first and refreshes the rules only when selected.
+/// Initialize retention before scheduling the first maintenance round.
 pub fn setup_sequence(commands: &[String], instructions: bool) -> (accepted: bool)
-    ensures accepted == (commands.len() == (if instructions { 3usize } else { 2usize })
+    ensures accepted == (commands.len() == (if instructions { 4usize } else { 3usize })
         && commands@[0]@ == "sh .chrono-harness/install-tools.sh"@
         && (!instructions || commands@[1]@ == "mise exec -- chrono-instructions sync-rules --host-root ."@)
-        && commands@[commands@.len() - 1]@ == "sh .chrono-harness/setup-check-retention.sh"@),
+        && commands@[commands@.len() - 2]@ == "sh .chrono-harness/setup-check-retention.sh"@
+        && commands@[commands@.len() - 1]@ == "sh .chrono-harness/setup-maintenance.sh"@),
 {
-    if commands.len() != (if instructions { 3usize } else { 2usize }) { return false; }
+    if commands.len() != (if instructions { 4usize } else { 3usize }) { return false; }
     commands[0] == "sh .chrono-harness/install-tools.sh".to_string() && (!instructions
         || commands[1] == "mise exec -- chrono-instructions sync-rules --host-root .".to_string())
-        && commands[commands.len() - 1] == "sh .chrono-harness/setup-check-retention.sh".to_string()
+        && commands[commands.len() - 2] == "sh .chrono-harness/setup-check-retention.sh".to_string()
+        && commands[commands.len() - 1] == "sh .chrono-harness/setup-maintenance.sh".to_string()
 }
 
+// verus-boundary 54fad5ff61ca938f8df0967824c2fef771bb2b0a26dfe7ba2eb1f6944c2dfbea Load the maintenance shell source with include_str for maintenance_digest_matches.
+pub fn deployed_maintenance() -> (source: &'static str) {
+    include_str!("../setup-maintenance.sh")
+}
+
+pub fn maintenance_digest_matches(digest: &String) -> (accepted: bool)
+    ensures accepted == (digest@ == "9f9266980667e120b253d2a2c1328ea5d6344d5c654d3d071902adb49255141d"@),
+{
+    *digest == "9f9266980667e120b253d2a2c1328ea5d6344d5c654d3d071902adb49255141d".to_string()
+}
+
+// verus-boundary 05fe412fbcdbbe79d81be16deb0e26fb0087e35f170038add9a4cca94b68c04b Embed the host mise manifest for the native TOML setup checks.
 pub fn mise_manifest() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/chrono-harness.toml")
 }
@@ -80,11 +96,13 @@ pub fn installed_pattern(is_version: bool) -> (pattern: &'static str)
     if is_version { "^[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$" } else { "^sha256:[a-f0-9]{64}$" }
 }
 
+// verus-boundary 6c5658f3982b6dc6a0fbcd5259d6dcecf07be5db0a452de1b4b5fda96380f46a Embed the installed selector TOML consumed by the platform and asset tests.
 pub fn installed_config() -> (s: &'static str) {
     include_str!("../../.config/mise/conf.d/selected-chrono-harness.toml")
 }
 
 /// Bind the running host adapter to this existing Verus operation.
+// verus-boundary 95a66f37f8ca5dd9ab5dd335aad9e7c5fc03d026a5fdd6e4aa965259b3cb8531 Read both launchers and the component-check JSON for the native deployment test.
 pub fn native_compiler_check() -> (&'static str, &'static str, &'static str) {
     (include_str!("../../check.sh"),
      include_str!("../native-check.sh"),
@@ -92,18 +110,20 @@ pub fn native_compiler_check() -> (&'static str, &'static str, &'static str) {
 }
 
 /// The deployed CI bootstrap is an input to the host checks.
+// verus-boundary a3bf451b7a7bab959bda7eb2389027f3c2092cea9e7bf1809a945e49ab296402 Read the hosted installer text for the fixed-component deployment test.
 pub fn deployed_ci_installer() -> (source: &'static str) {
     include_str!("install.sh")
 }
 
+// verus-boundary 27249edcb83e05c3c2b615c93a98616dcd76c10e68a2ef86bae79d1ed59c8fb9 Join the installer and request with the deployed NUL separator for installer_digest_matches.
 pub fn deployed_tool_installer() -> (source: &'static str) {
     concat!(include_str!("../install-tools.sh"), "\0", include_str!("../installer/request.json"))
 }
 
 pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
-    ensures accepted == (digest@ == "b6558e0a8035c5b10264373d0089a44639276cbc6c5b8878290ae75e9212bcae"@),
+    ensures accepted == (digest@ == "871e0b49d94ee63db3112da38ec9d5daab7807aa3cf8a9290d1f314b4514d441"@),
 {
-    *digest == "b6558e0a8035c5b10264373d0089a44639276cbc6c5b8878290ae75e9212bcae".to_string()
+    *digest == "871e0b49d94ee63db3112da38ec9d5daab7807aa3cf8a9290d1f314b4514d441".to_string()
 }
 
 }
@@ -111,6 +131,11 @@ pub fn installer_digest_matches(digest: &String) -> (accepted: bool)
 #[cfg(not(verus_keep_ghost))]
 mod native {
     use super::*;
+
+    #[test]
+    fn retention_initializer_distinguishes_absent_files_and_other_entries() {
+        assert!(retention_cases());
+    }
 
     #[test]
     fn native_compiler_check_uses_the_installed_selector_before_source_verification() {
@@ -169,6 +194,14 @@ mod native {
     #[test]
     fn deployed_tool_installer_matches_the_selected_template() {
         use sha2::{Digest, Sha256};
+        let timer = Sha256::digest(deployed_maintenance().as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(
+            maintenance_digest_matches(&timer),
+            "setup-maintenance.sh differs from the selected template"
+        );
         let digest = Sha256::digest(deployed_tool_installer().as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -179,12 +212,14 @@ mod native {
         );
     }
 
+    // verus-boundary df040e315020e3bfdfb1077573a195bd1f3f1342c8d8e8921c92f0de2af0aba0 Render a conditional in the native mise expression test.
     fn when_selected(condition: &str, installed: &str, pinned: &str) -> String {
         format!("{{% if {condition} %}}{installed}{{% else %}}{pinned}{{% endif %}}")
     }
 
     // Reconstruct the actions of the host's actual mise expressions for every
     // outcome of its built-in file, TOML lookup and regex operations.
+    // verus-boundary ae7c70fb1ee14ba00c1fd08256884ab052b3124ee7e65a1b97f6efd72bbe9902 Render the test expression from installed_value and installed_pattern using Rust format strings.
     fn installed_field_expression(is_version: bool, command: &str, index: usize) -> String {
         let (value, lookup, field) = if is_version {
             ("version", format!(r#"data["{command}"][0]"#), "version")
@@ -293,6 +328,7 @@ mod native {
             }
         }
     }
+    // verus-boundary d9605b01e095c6ce0aa9dcef434e85c2325b063ff5ee3f8b8c20229e8465353d Parse mise TOML and project the keys and command list into setup_keys and setup_sequence.
     fn setup_matches(source: &str, instructions: bool) -> bool {
         let Ok(doc) = source.parse::<toml::Table>() else {
             return false;
@@ -308,9 +344,11 @@ mod native {
         else {
             return false;
         };
-        if instruction_tool != instructions
-            || setup.keys().any(|key| key != "run" && key != "description")
-        {
+        if !setup_keys(
+            instruction_tool,
+            instructions,
+            setup.keys().any(|key| key != "run" && key != "description"),
+        ) {
             return false;
         }
         let commands: Vec<String> = match setup.get("run") {
@@ -353,9 +391,20 @@ mod native {
             &original.replace("sh .chrono-harness/setup-check-retention.sh", "true"),
             selected
         ));
-        let install_only = "[tools]\n[tasks.harness-setup]\nrun = ['sh .chrono-harness/install-tools.sh', 'sh .chrono-harness/setup-check-retention.sh']";
+        let install_only = "[tools]\n[tasks.harness-setup]\nrun = ['sh .chrono-harness/install-tools.sh', 'sh .chrono-harness/setup-check-retention.sh', 'sh .chrono-harness/setup-maintenance.sh']";
         assert!(setup_matches(install_only, false));
         assert!(!setup_matches(install_only, true));
+        assert!(!setup_matches(
+            &install_only.replace(", 'sh .chrono-harness/setup-maintenance.sh'", ""),
+            false
+        ));
+        assert!(!setup_matches(
+            &install_only.replace(
+                "setup-check-retention.sh', 'sh .chrono-harness/setup-maintenance.sh",
+                "setup-maintenance.sh', 'sh .chrono-harness/setup-check-retention.sh"
+            ),
+            false
+        ));
         let reverse = "[tools.'http:chrono-instructions']\n[tasks.harness-setup]\nrun=['mise exec -- chrono-instructions sync-rules --host-root .','sh .chrono-harness/install-tools.sh']";
         assert!(!setup_matches(reverse, true));
         let extra = "[tools]\n[tasks.harness-setup]\nrun = ['sh .chrono-harness/install-tools.sh', 'another-command']";

@@ -19,6 +19,83 @@ mod installed;
 use policy::evidence::{InputIdentity, input_identity};
 
 verus! {
+#[cfg(verus_keep_ghost)]
+fn unique_declarations_and_matching_judges() {
+    use policy::evidence::{complete_predecessors, declaration, executable_matches};
+    expect(complete_predecessors(2, 2, 2));
+    expect(!complete_predecessors(2, 2, 1));
+    expect(!complete_predecessors(2, 1, 1));
+    expect(!complete_predecessors(1, 2, 1));
+    expect(!executable_matches(false, true));
+    expect(!executable_matches(true, false));
+    expect(executable_matches(true, true));
+    let one = [42u8];
+    let two = [42u8, 42u8];
+    expect(declaration::<u8>(None).is_none());
+    expect(declaration(Some(&two)).is_none());
+    expect(declaration(Some(&one)) == Some(&42u8));
+}
+
+#[cfg(verus_keep_ghost)]
+fn input_schema_and_both_endpoints_are_required() {
+    use policy::evidence::{execution_record, execution_scope, valid_inputs, location_kind};
+    let schema = Some("chrono-effective-inputs/v2");
+    expect(valid_inputs(schema, true, true, true));
+    expect(valid_inputs(Some("chrono-effective-inputs/v1"), true, true, true));
+    expect(!valid_inputs(None, true, true, true));
+    expect(!valid_inputs(Some("unknown"), true, true, true));
+    expect(!valid_inputs(schema, false, true, true));
+    expect(!valid_inputs(schema, true, false, true));
+    expect(!valid_inputs(schema, true, true, false));
+    expect(!execution_scope(true, false));
+    expect(execution_scope(false, false));
+    expect(execution_scope(true, true));
+    expect(execution_record(Some(4), false).is_none());
+    expect(execution_record(None, true).is_none());
+    expect(execution_record(Some(4), true) == Some(4));
+    let local = location_kind(true);
+    let outside = location_kind(false);
+    assert(local@ == "host"@ && outside@ == "external"@);
+}
+
+#[cfg(verus_keep_ghost)]
+fn registration_error_precedes_missing_replay() {
+    use policy::registration::{ViewResult, view_result};
+    let failed = view_result(Some(12u8), true, None);
+    let missing = view_result(None::<u8>, true, Some(false));
+    let confirmed = view_result(None::<u8>, true, Some(true));
+    let direct = view_result(None::<u8>, false, None);
+    assert(failed == ViewResult::Reported(12u8));
+    assert(missing == ViewResult::<u8>::MissingReplay);
+    assert(confirmed == ViewResult::<u8>::Accepted);
+    assert(direct == ViewResult::<u8>::Accepted);
+}
+
+#[cfg(verus_keep_ghost)]
+fn unresolved_programs_and_failed_queries() {
+    use policy::query::{Program, Transport, select_program, transport};
+    use policy::installed::{executable_entry, resolved_path};
+    let registered = select_program(Some(1u8), Some(2u8));
+    let bound = select_program(None, Some(2u8));
+    let fallback = select_program::<u8>(None, None);
+    assert(registered == Program::Tool(1u8));
+    assert(bound == Program::Judge(2u8));
+    assert(fallback == Program::<u8>::Default);
+    let failed = transport(false, Err(3u8));
+    let write = transport(true, Err(3u8));
+    let ok = transport::<u8>(true, Ok(()));
+    assert(failed == Transport::<u8>::Runner);
+    assert(write == Transport::Write(3u8));
+    assert(ok == Transport::<u8>::Reply);
+    expect(!executable_entry(false, Some(0)));
+    expect(!executable_entry(true, None));
+    expect(!executable_entry(true, Some(-1)));
+    expect(executable_entry(true, Some(0)));
+    expect(!resolved_path(None));
+    expect(!resolved_path(Some(false)));
+    expect(resolved_path(Some(true)));
+}
+
 fn expect(condition: bool) requires condition {
     if !condition { panic!(); }
 }
@@ -112,6 +189,10 @@ fn query_keeps_both_raw_streams_and_requires_the_complete_declared_payload() {
 
 #[cfg(verus_keep_ghost)]
 fn empty_collection_acknowledgement_and_complete_session_line_are_distinct() {
+    let passed = policy::session::successful_exit(true, Some(0i32));
+    let failed = policy::session::successful_exit(false, Some(2i32));
+    let signal = policy::session::successful_exit(false, None::<i32>);
+    if passed.is_err() || failed != Err(Some(2i32)) || signal != Err(None) { panic!(); }
     let empty = policy::projects::collection_acknowledged(&[]);
     let extra = policy::projects::collection_acknowledged(&[10u8]);
     let complete = policy::session::complete_reply(&[0u8, 10]);

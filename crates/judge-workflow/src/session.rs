@@ -9,6 +9,13 @@ pub fn complete_reply(line: &[u8]) -> (complete: bool)
 {
     !line.is_empty() && line[line.len() - 1] == 10
 }
+
+/// Preserve a non-successful status for the native diagnostic, including signals.
+pub fn successful_exit<T>(success: bool, status: T) -> (out: Result<(), T>)
+    ensures out == if success { Ok(()) } else { Err(status) },
+{
+    if success { Ok(()) } else { Err(status) }
+}
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -33,6 +40,7 @@ pub struct Connection {
 }
 #[cfg(not(verus_keep_ghost))]
 impl Connection {
+    // verus-boundary f66366af791c3fd2e86a53915e6a912ee3f7f39f99877e43ad4520bbe746216a Spawn the registered command with piped stdin and stdout at the given directory.
     pub fn open(program: &Path, root: &Path, operation: &'static str) -> Result<Self, String> {
         let mut child = Command::new(program)
             .arg(operation)
@@ -50,6 +58,7 @@ impl Connection {
             operation,
         })
     }
+    // verus-boundary 73a075d074994f05ddbc88a09ea010898e23360ff5646d484f2caa136c71b3f9 Frame a JSON request on the child pipe and decode one response after complete_reply.
     pub fn call<T: DeserializeOwned>(&self, request: &impl Serialize) -> Result<T, String> {
         let mut pipes = self.pipes.borrow_mut();
         let input = pipes.input.as_mut().ok_or("runner session closed")?;
@@ -71,19 +80,18 @@ impl Connection {
         }
         serde_json::from_slice::<Result<T, String>>(&line).map_err(|e| e.to_string())?
     }
+    // verus-boundary 743fef8f0ad3bce259e70e1db262070872ebe3b41d85f01282d704878b249e51 Close stdin and pass the OS exit status to successful_exit for the result.
     pub fn finish(self) -> Result<(), String> {
         let mut pipes = self.pipes.borrow_mut();
         drop(pipes.input.take());
         let status = pipes.child.wait().map_err(|e| e.to_string())?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("chrono-harness {}: {status}", self.operation))
-        }
+        successful_exit(status.success(), status)
+            .map_err(|status| format!("chrono-harness {}: {status}", self.operation))
     }
 }
 #[cfg(not(verus_keep_ghost))]
 impl Drop for Connection {
+    // verus-boundary 2149260faaad0b17986f8ad282a269a99654b69bd67bdf591d95a6d3f3abd789 Release process handles and wait for the child during destruction.
     fn drop(&mut self) {
         let pipes = self.pipes.get_mut();
         drop(pipes.input.take());

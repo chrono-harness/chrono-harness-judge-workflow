@@ -2,6 +2,60 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn executable_matches(digest: bool, destination: bool) -> (ok: bool)
+    ensures ok == (digest && destination),
+{
+    digest && destination
+}
+
+pub fn complete_predecessors(expected: usize, observed: usize, matched: usize) -> (ok: bool)
+    ensures ok == (expected == matched && matched == observed),
+{
+    expected == observed && matched == expected
+}
+
+pub fn declaration<T>(definitions: Option<&[T]>) -> (item: Option<&T>)
+    ensures item == match definitions {
+        Some(d) if d.len() == 1 => Some(&d[0]), _ => None,
+    },
+{
+    match definitions {
+        Some(d) if d.len() == 1 => Some(&d[0]), _ => None,
+    }
+}
+
+pub fn valid_inputs(schema: Option<&str>, identity: bool, base: bool, candidate: bool)
+    -> (accepted: bool)
+    ensures accepted == (schema.is_some()
+        && (schema.unwrap()@ == "chrono-effective-inputs/v1"@
+            || schema.unwrap()@ == "chrono-effective-inputs/v2"@)
+        && identity && base && candidate),
+{
+    match schema {
+        Some(s) => (s == "chrono-effective-inputs/v1" || s == "chrono-effective-inputs/v2")
+            && identity && base && candidate,
+        None => false,
+    }
+}
+
+pub fn execution_scope(scoped: bool, contribution: bool) -> (ok: bool)
+    ensures ok == (scoped ==> contribution),
+{
+    !scoped || contribution
+}
+
+pub fn execution_record(index: Option<usize>, unique: bool) -> (out: Option<usize>)
+    ensures out == if unique { index } else { None },
+{
+    if unique { index } else { None }
+}
+
+pub fn location_kind(in_root: bool) -> (prefix: &'static str)
+    ensures prefix@ == if in_root { "host"@ } else { "external"@ },
+{
+    if in_root { "host" } else { "external" }
+}
+
 #[derive(Copy, Clone)]
 pub enum InputIdentity { Endpoints, SchemaAndEndpoints }
 
@@ -39,6 +93,7 @@ use std::{
 };
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 446c567ce6bf5360ea940c89d9e317cb59059958235fd13c8557030c943f7c1a Collect named JSON outputs for agreed_output with native null and equality observations.
 pub fn output<'a>(req: &'a Request, key: &str) -> Result<&'a Value, String> {
     let values: Vec<_> = req
         .prior_results
@@ -53,10 +108,12 @@ pub fn output<'a>(req: &'a Request, key: &str) -> Result<&'a Value, String> {
     .ok_or_else(|| format!("E_WORKFLOW_INPUT: missing/conflicting {key}"))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 8dd370318c9c2b368bec8b5e50b671bbc23821df433b156f4d5533f084ad9569 Forward the process receipt to the runner's check-process protocol.
 pub fn process(req: &Request, p: &ProcessResult) -> Result<(), String> {
     req.evidence(json!({"operation":"check-process","process":p}))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary ee7b89910d155fe096352b9ff72c035e88ae0e230f0bdc99d869de0e904a97bd Decode observe-record, response and child process fields and pass their observed identity to admit_record.
 pub fn record(req: &Request, v: &Value) -> Result<(Response, ProcessResult), String> {
     #[derive(serde::Deserialize)]
     struct Observed {
@@ -89,6 +146,7 @@ pub fn record(req: &Request, v: &Value) -> Result<(Response, ProcessResult), Str
     Ok((r, p))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary cfab8d04f42638f7890410b046c2a75f8c7a77a627bbc1e024d8b1bb3362b677 Forward the complete execution evidence to execution_inner without unit contribution mode.
 pub fn execution(
     req: &Request,
     registry: &Registry,
@@ -98,6 +156,7 @@ pub fn execution(
     execution_inner(req, registry, plan, evidence, false)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a7f7d466c0de5b3d5c6bfc586770ae284b3689f4bb7d27462e3dfa5da61a65a5 Read operation receipts, set cardinalities and collected reports for admit_receipt_reply, admit_collected, admit_unit_coverage, admit_execution and execution_record.
 fn execution_inner(
     req: &Request,
     registry: &Registry,
@@ -176,7 +235,7 @@ fn execution_inner(
     }
     let admitted = verified_execution::admit_execution(
         results.plan == plan.identity,
-        results.scope.is_none() || contribution,
+        execution_scope(results.scope.is_some(), contribution),
         results.selected == selected,
         results.tests.keys().cloned().collect::<Vec<_>>() == selected,
         evidence.passed,
@@ -189,11 +248,9 @@ fn execution_inner(
     for op in &plan.operations {
         let index = verified_certificate::unique_record(results.executed.len(), |i| {
             results.executed[i].operation == op.method.operation
-        })
-        .ok_or("E_WORKFLOW_EVIDENCE: duplicate/missing operation")?;
-        if !seen.insert(&op.method.operation) {
-            return Err("E_WORKFLOW_EVIDENCE: duplicate/missing operation".into());
-        }
+        });
+        let index = execution_record(index, seen.insert(&op.method.operation))
+            .ok_or("E_WORKFLOW_EVIDENCE: duplicate/missing operation")?;
         let result = &results.executed[index];
         if !verified_execution::admit_operation(result.error.is_some(), result.status == "passed") {
             return Err("E_WORKFLOW_EVIDENCE: failed operation".into());
@@ -210,12 +267,14 @@ fn execution_inner(
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 996eedd54d7e4a92b34f790d8c40d6332c0835483405c82e541e26d4301772fe Render the filesystem path with the prefix selected by location_kind.
 pub fn relative(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .map(|p| format!("host:{}", p.display()))
-        .unwrap_or_else(|_| format!("external:{}", path.display()))
+    let local = path.strip_prefix(root);
+    let prefix = location_kind(local.is_ok());
+    format!("{prefix}:{}", local.unwrap_or(path).display())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a712c3cfbff7648a9d2c2e2ab60157da4dfb9fe9efb811b784d235b5260a6ecc Read tool process observations and compare their rendered fields through first_mismatch.
 fn tools(req: &Request, plan: &Execution) -> Result<Value, String> {
     let mut out = BTreeMap::new();
     for (id, t) in &plan.tools {
@@ -236,6 +295,7 @@ fn tools(req: &Request, plan: &Execution) -> Result<Value, String> {
     Ok(json!(out))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a27b8bfcbad2a0eadc33d34997be19266464c2a13c33845325b1c1b53d42f832 Decode endpoint files and normalize native paths after input_identity and valid_inputs admit the bound commits and digest.
 pub fn inputs(
     v: &Value,
     base: &str,
@@ -255,13 +315,12 @@ pub fn inputs(
         }
         None => return Err("E_WORKFLOW_INPUT: unknown effective input identity schema".into()),
     };
-    if !matches!(
+    if !valid_inputs(
         v["schema"].as_str(),
-        Some("chrono-effective-inputs/v1" | "chrono-effective-inputs/v2")
-    ) || v["identity"] != digest
-        || v["endpoints"]["base"]["commit"] != base
-        || v["endpoints"]["candidate"]["commit"] != candidate
-    {
+        v["identity"] == digest,
+        v["endpoints"]["base"]["commit"] == base,
+        v["endpoints"]["candidate"]["commit"] == candidate,
+    ) {
         return Err("E_WORKFLOW_INPUT: effective input identity".into());
     }
     let mut e = v["endpoints"].clone();
@@ -289,6 +348,7 @@ pub fn inputs(
     Ok(e)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary fcd9e2842969219531870c0902b26c7743d2eabbde51f3314b3402aad897128a Project route context and JSON executable facts through complete_predecessors, executable_matches, declaration and admit_method.
 pub fn binding(
     req: &Request,
     r: &Registry,
@@ -316,7 +376,9 @@ pub fn binding(
     let mut templates = BTreeMap::new();
     if let Ok(methods) = &methods {
         for op in &plan.operations {
-            if let Some([definition]) = methods.get(&op.method.operation).map(Vec::as_slice) {
+            if let Some(definition) =
+                declaration(methods.get(&op.method.operation).map(Vec::as_slice))
+            {
                 templates.insert(op.method.operation.as_str(), &definition.argv);
             }
         }
@@ -368,7 +430,11 @@ pub fn binding(
         .map(|j| j["id"].as_str().unwrap().to_string())
         .filter(|id| id != &req.judge_id)
         .collect();
-    if expected != seen {
+    if !complete_predecessors(
+        expected.len(),
+        seen.len(),
+        expected.intersection(&seen).count(),
+    ) {
         return Err("E_WORKFLOW_EVIDENCE: workflow must follow all configured judges".into());
     }
     for p in &req.prior_results {
@@ -387,13 +453,14 @@ pub fn binding(
     .ok_or("E_WORKFLOW_EVIDENCE: current workflow executable")?;
     let definition = &configured[index];
     let digest = sha256(&bytes);
-    if definition["sha256"] != digest
-        || !crate::installed_judge::matches(
+    let same_digest = definition["sha256"] == digest;
+    let resolved = same_digest
+        && crate::installed_judge::matches(
             &req.candidate.root,
             definition["executable"].as_str().unwrap(),
             &myself,
-        )
-    {
+        );
+    if !executable_matches(same_digest, resolved) {
         return Err("E_WORKFLOW_EVIDENCE: current workflow executable".into());
     }
     executables.insert(
@@ -403,18 +470,16 @@ pub fn binding(
     let methods = methods?;
     let mut contract = vec![];
     for op in &plan.operations {
-        let d = methods
-            .get(&op.method.operation)
-            .filter(|v| v.len() == 1)
+        let d = declaration(methods.get(&op.method.operation).map(Vec::as_slice))
             .ok_or("E_WORKFLOW_EVIDENCE: method declaration")?;
         if !verified_evidence::admit_method(
             &op.method.tool,
-            &d[0].tool,
+            &d.tool,
             context.expanded.get(&op.method.operation) == Some(&op.method.argv),
         ) {
             return Err("E_WORKFLOW_EVIDENCE: changed method".into());
         }
-        contract.push(json!({"method":d[0],"predecessors":op.predecessors,"timeout_seconds":op.timeout_seconds,"output_limit_bytes":op.output_limit_bytes}));
+        contract.push(json!({"method":d,"predecessors":op.predecessors,"timeout_seconds":op.timeout_seconds,"output_limit_bytes":op.output_limit_bytes}));
     }
     Ok(
         json!({"base":req.base.commit,"candidate_tree":req.candidate.tree,"registry_digest":req.registries.digest,"executables":executables,"tools":if let Some(c)=&results.completion {c.tools.clone()} else {tools(req, plan)?},"environment":plan.environment,"effective_inputs":inputs(effective,&req.base.commit,&req.candidate.commit,&req.candidate.tree,&req.candidate.root)?,"required_tests":{"obligations":impact["required_tests"],"selected":plan.selected,"methods":contract}}),
