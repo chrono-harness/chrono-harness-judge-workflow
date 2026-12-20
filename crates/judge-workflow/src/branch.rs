@@ -516,7 +516,7 @@ pub use crate::verified_branch::BranchHistoryOrigin;
 
 /// Count commits behind the accepted base using the registered Git session.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 775835b1802daf27715bde3fcdc62ae500db1a570bea87fbf128fbb8d78dd9e3 Query reachable differences for history_endpoints, passing the observations to reachable_from_tip, truncates_branch_history and fork_is_common.
+// verus-boundary 7fe6d84bfb9a8410d442abc9fe1fdec295a71fcea9c5f65a478ecede7ea1e750 Query reachable differences for history_endpoints, passing the observations to reachable_from_tip, truncates_branch_history and fork_is_common.
 pub fn history_distance(
     dev: &str,
     candidate: &str,
