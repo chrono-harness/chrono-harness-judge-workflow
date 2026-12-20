@@ -50,6 +50,28 @@ pub fn ordered_admission(birth: i128, admission: i128, landing: i128) -> (valid:
 
 pub enum ObservationFailure { Stale, Invalid }
 
+pub enum RoundSource { Local, Push, Pull, MissingCi }
+
+/// A declared publication needs CI originals. Ordinary local rounds need none.
+pub fn round_source(ci: bool, event: Option<&str>, source: Option<&str>, published: bool)
+    -> (round: RoundSource)
+    ensures round == if ci && same_field(event, "push") && same_field(source, "push-before-after") {
+        RoundSource::Push
+    } else if !published { RoundSource::Local }
+    else if ci { RoundSource::Pull } else { RoundSource::MissingCi },
+{
+    if ci && context_field_matches(event, "push") && context_field_matches(source, "push-before-after") {
+        RoundSource::Push
+    } else if !published { RoundSource::Local }
+    else if ci { RoundSource::Pull } else { RoundSource::MissingCi }
+}
+
+pub fn replay_matches(same_event: bool, same_source: bool) -> (ok: bool)
+    ensures ok == (same_event && same_source),
+{
+    same_event && same_source
+}
+
 pub fn producer_consistent(published: bool, has_push: bool, same_push: bool) -> (ok: bool)
     ensures ok == (same_push && (has_push ==> published)),
 {
@@ -276,6 +298,32 @@ pub fn fork_is_common(in_dev: bool, in_candidate: bool) -> (common: bool)
     ensures common == (in_dev && in_candidate),
 {
     in_dev && in_candidate
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy))]
+pub enum BranchHistoryOrigin<'a> {
+    Worktree(&'a str),
+    GitHubPublication(&'a str),
+}
+
+/// Preserve the fork as the ancestry anchor for either source.
+pub fn history_endpoints<'a>(origin: BranchHistoryOrigin<'a>, candidate: &'a str)
+    -> (pair: (&'a str, &'a str))
+    ensures match origin {
+        BranchHistoryOrigin::Worktree(fork) => pair == (fork, fork),
+        BranchHistoryOrigin::GitHubPublication(fork) => pair == (fork, candidate),
+    },
+{
+    match origin {
+        BranchHistoryOrigin::Worktree(fork) => (fork, fork),
+        BranchHistoryOrigin::GitHubPublication(fork) => (fork, candidate),
+    }
+}
+
+pub fn reachable_from_tip(difference: usize) -> (contains: bool)
+    ensures contains == (difference == 0),
+{
+    difference == 0
 }
 
 }
