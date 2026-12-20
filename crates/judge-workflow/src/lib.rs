@@ -79,7 +79,7 @@ use crate::verified_execution::{GlobalMode, VerdictMode};
 #[cfg(not(verus_keep_ghost))]
 pub use branch::{
     BranchHistoryOrigin, branch, check_observation_age, current_observation_age, history_distance,
-    native_push_target, observation_age, published_round,
+    native_push_target, observation_age, published_round, registered_target,
 };
 #[cfg(not(verus_keep_ghost))]
 mod facts;
@@ -143,7 +143,7 @@ pub fn evaluate_original(
     .map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary b845aa9e85588092e399e8e7450e53424f34c96bb68ca2f7cef0ff3360687ade Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode and global_selection.
+// verus-boundary 48f8765ff056cb41d4c479c8aeb4c9dc9b84755503fd72429845b2d328c1bd0c Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode and global_selection.
 fn evaluate(
     req: &Request,
     reader: &facts::Reader,
@@ -163,7 +163,7 @@ fn evaluate(
     ) {
         return Err("E_BRANCH_CONTEXT: workflow requires matching explicit v2 context".into());
     }
-    let round = branch::native_round(req, reader, &ctx, &b.workflow)?;
+    let round = branch::native_round(req, reader, &ctx, &b.workflow, &b.config)?;
     let native_push = round.push_target.is_some();
     let mut state = match &round.push_target {
         Some(target) => value!({"kind":"push","source":"push-before-after","branch_ref":target}),

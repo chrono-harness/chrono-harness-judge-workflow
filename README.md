@@ -29,6 +29,8 @@ A local checkout uses the registered work branch role. With CI setting `full_con
 
 With a [CI detector](https://github.com/chrono-harness/chrono-harness-ci/issues/388) supporting `github-fixed-head-publication`, a same-repository PR can use the recorded head push time when both original target and fork point equal the checked baseline. Workflow verifies the activity, commit and chronology, retaining `branch_started_at` and `head_publication`. A 44-hour branch with a valid push 7 seconds ago has an effective age of 7 seconds. Exceeding the limit still fails. Without that push record, age starts at branch creation.
 
+For a target other than `target_branch`, the exact name must have a nonempty suffix after `integration_prefix`. Register it in the native v2 CI provider's `collection.pull_request_branches` for PRs and `collection.push_branches` for pushes. Both the detector and the preparation report must identify the same provider bytes at the fixed candidate. A PR from a feature branch still requires the original publication and merge evidence. Only global collection completes a unit-based integration run.
+
 For a native target push, Workflow checks the actual before/after range. It validates repository, target, detection report and digest-bound context against the event, then checks this run’s execution, test, cost and transition evidence. The global verdict is `push_delta`. Units contribute results. Missing or inconsistent native evidence invalidates the push context.
 
 ## Required tools and evidence

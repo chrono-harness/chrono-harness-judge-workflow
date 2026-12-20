@@ -137,6 +137,16 @@ pub fn replay_matches(same_event: bool, same_source: bool) -> (ok: bool)
     same_event && same_source
 }
 
+/// Secondary targets require both the candidate's fixed provider and its detector.
+pub fn integration_target(bound: bool, suffix: bool, listed: bool, provider: &str,
+    observed: Option<&str>, detected: Option<&str>) -> (ok: bool)
+    ensures ok == (bound && suffix && listed && same_field(observed, provider)
+        && same_field(detected, provider)),
+{
+    bound && suffix && listed && context_field_matches(observed, provider)
+        && context_field_matches(detected, provider)
+}
+
 pub fn producer_consistent(published: bool, has_push: bool, same_push: bool) -> (ok: bool)
     ensures ok == (same_push && (has_push ==> published)),
 {

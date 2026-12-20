@@ -30,6 +30,8 @@ JSON
 
 选择 CI 的 `full_contexts.worktree_origin.source = "github-branch-publication"` 时，宿主在 GitHub 生成的 PR 合并提交上执行集成检查。判官从原始事件和检测报告核对投稿仓库、分支、目标、运行和合并提交的两个父节点。输出保留实际投稿分支，并以 `branch.source = "github-branch-publication"` 标识该次检查。普通本地检出使用宿主登记的工作分支角色。两种来源都执行宿主登记的新鲜度与集成测试检查。
 
+除 `target_branch` 外，集成目标名称须在 `integration_prefix` 后带非空后缀。PR 和推送分别在原生 v2 CI 配置的 `collection.pull_request_branches` 和 `collection.push_branches` 中登记完整名称。检测器与准备报告的摘要须同时匹配固定候选提交中的配置原文。功能分支的 PR 仍须提供原始发布与合并证据。按单元执行时，只有全局收集才能完成集成验收。
+
 目标分支的原生推送按实际 before/after 执行代码检查。判官核对仓库、目标、检测报告和摘要绑定的上下文，再使用本轮的执行、测试、成本和过渡证据。全局结果为 `push_delta`，单元只贡献结果。原生证据缺失或冲突时拒绝推送上下文。
 
 选择支持 `github-fixed-head-publication` 的 [CI 检测器](https://github.com/chrono-harness/chrono-harness-ci/issues/388) 后，同仓 PR 在原目标和分叉点均等于受检基线时，可用检测记录中该 head 的推送时间计龄。判官核对活动、提交与时间顺序，输出保留 `branch_started_at` 和 `head_publication`。例如分支已发布 44 小时，最新提交推送仅 7 秒，年龄即 7 秒。超过宿主时限仍会被拒绝。缺少该推送记录时仍用分支创建时间。
