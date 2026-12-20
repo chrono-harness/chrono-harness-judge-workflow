@@ -11,6 +11,19 @@ use vstd::vpanic as panic;
 
 verus! {
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn original_event_and_ci_source_determine_the_evidence_needed() {
+    use policy::{RoundSource, round_source};
+    if !matches!(round_source(false, None, None, false), RoundSource::Local) { panic!(); }
+    if !matches!(round_source(false, Some("push"), Some("push-before-after"), true),
+        RoundSource::MissingCi) { panic!(); }
+    if !matches!(round_source(true, Some("push"), Some("push-before-after"), false),
+        RoundSource::Push) { panic!(); }
+    if !matches!(round_source(true, Some("pull_request"), Some("pr-workflow-merge-tree"), true),
+        RoundSource::Pull) { panic!(); }
+    if policy::replay_matches(true, false) || policy::replay_matches(false, true) { panic!(); }
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn detection_can_precede_but_never_follow_the_current_attempt() {
     if !policy::native_run_matches(true, true, Some(42), Some(1), Some(2)) { panic!(); }
     if !policy::native_run_matches(true, true, Some(42), Some(2), Some(2)) { panic!(); }

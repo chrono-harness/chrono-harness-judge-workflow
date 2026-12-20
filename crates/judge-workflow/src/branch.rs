@@ -368,6 +368,7 @@ fn same_native_run(run: &Value, detection: &Value) -> bool {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 4a0533380bfd1d485a62105f9cd4a1b588b44f9493ae8ccda05b6c6eff9494fc Read the original report and payload selected by round_source, bind them via replay_matches and query Git parents for the PR adapter.
 pub(crate) fn native_round(
     req: &crate::wire::Request,
     reader: &facts::Reader,
@@ -376,15 +377,21 @@ pub(crate) fn native_round(
 ) -> Result<NativeRound, String> {
     let prep = &req.observations["preparation"]["result"];
     let evidence = &prep["evidence"];
-    let published = ctx.get("github_branch_publication").is_some();
-    let push = evidence["event"] == "push" && evidence["source"] == "push-before-after";
-    if prep["source"] != "ci" || (!push && !published) {
-        return if published {
-            Err("E_BRANCH_CONTEXT: published branch requires native CI preparation".into())
-        } else {
-            Ok(NativeRound::default())
-        };
-    }
+    use verified_branch::RoundSource;
+    let source = verified_branch::round_source(
+        prep["source"] == "ci",
+        evidence["event"].as_str(),
+        evidence["source"].as_str(),
+        ctx.get("github_branch_publication").is_some(),
+    );
+    let push = match source {
+        RoundSource::Local => return Ok(NativeRound::default()),
+        RoundSource::MissingCi => {
+            return Err("E_BRANCH_CONTEXT: published branch requires native CI preparation".into());
+        }
+        RoundSource::Push => true,
+        RoundSource::Pull => false,
+    };
     let original = |reference: &Value| -> Result<Value, String> {
         let raw: String =
             req.artifact(json!({"operation":"read-original","original":reference}))?;
@@ -394,7 +401,10 @@ pub(crate) fn native_round(
         original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]}))?;
     let payload = original(&evidence["payload"])?;
     let target = text(workflow, "target_branch")?;
-    if evidence["event"] != report["event"] || evidence["source"] != report["source"] {
+    if !verified_branch::replay_matches(
+        evidence["event"] == report["event"],
+        evidence["source"] == report["source"],
+    ) {
         return Err("E_BRANCH_CONTEXT: native event differs from its report".into());
     }
     if push {
@@ -501,16 +511,12 @@ pub(crate) fn with_reader(
     Ok(state)
 }
 
-/// The original fork remains part of the ancestry proof for either source.
-#[derive(Clone, Copy)]
 #[cfg(not(verus_keep_ghost))]
-pub enum BranchHistoryOrigin<'a> {
-    Worktree(&'a str),
-    GitHubPublication(&'a str),
-}
+pub use crate::verified_branch::BranchHistoryOrigin;
 
 /// Count commits behind the accepted base using the registered Git session.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 775835b1802daf27715bde3fcdc62ae500db1a570bea87fbf128fbb8d78dd9e3 Query reachable differences for history_endpoints, passing the observations to reachable_from_tip, truncates_branch_history and fork_is_common.
 pub fn history_distance(
     dev: &str,
     candidate: &str,
@@ -518,14 +524,13 @@ pub fn history_distance(
     boundaries: &[String],
     mut query: impl FnMut(Value) -> Result<usize, String>,
 ) -> Result<usize, String> {
-    let (fork, freshness_tip) = match origin {
-        BranchHistoryOrigin::Worktree(fork) => (fork, fork),
-        BranchHistoryOrigin::GitHubPublication(fork) => (fork, candidate),
-    };
+    let (fork, freshness_tip) = verified_branch::history_endpoints(origin, candidate);
     let mut difference = |include: &str, exclude: &str| {
         query(json!({"op":"reachable-difference-count", "include":include, "exclude":exclude}))
     };
-    let mut contains = |tip: &str, commit: &str| difference(commit, tip).map(|count| count == 0);
+    let mut contains = |tip: &str, commit: &str| {
+        difference(commit, tip).map(verified_branch::reachable_from_tip)
+    };
     for boundary in boundaries {
         if verified_branch::truncates_branch_history(
             contains(dev, boundary)?,
