@@ -24,10 +24,12 @@ use std::path::Path;
 #[cfg(not(verus_keep_ghost))]
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 6097811aecd56ecaf581a54bf0e752a0b7c68a8827e1fe0f20a610e7e14812d0 Read a JSON string and report the missing key when required_text rejects it.
 fn text<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
     required_text(v[k].as_str()).ok_or_else(|| format!("E_BRANCH_CONTEXT: missing {k}"))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b038cebfe7c75803a1f3af346eebec37e8044b5845fa05268f86f7567750c6e7 Parse RFC3339 via time and report any offset rejected by is_utc_offset.
 fn moment(v: &Value, k: &str) -> Result<OffsetDateTime, String> {
     let d = OffsetDateTime::parse(text(v, k)?, &Rfc3339)
         .map_err(|e| format!("E_BRANCH_CONTEXT: {k}: {e}"))?;
@@ -39,6 +41,7 @@ fn moment(v: &Value, k: &str) -> Result<OffsetDateTime, String> {
 /// Registered observation freshness, shared with the local round producer.
 /// The caller supplies the observation; this predicate never reads a clock.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 8e066bf3d6a21e5b54696041e85a454ca4d0655e67007280bb0f3549a0c0b17f Expose the native Duration or its diagnostic string.
 pub fn observation_age(ctx: &Value, w: &Value) -> Result<time::Duration, String> {
     observed_age(ctx, w).map_err(|failure| failure.message)
 }
@@ -49,6 +52,7 @@ struct AgeFailure {
 }
 #[cfg(not(verus_keep_ghost))]
 impl From<String> for AgeFailure {
+    // verus-boundary a09c3b1ff21fae0f3e819680593e2188a4c878f60ab505b9251d81e107204d43 Wrap time and JSON adapter errors as invalid-input diagnostics.
     fn from(message: String) -> Self {
         Self {
             reason: ObservationFailure::Invalid,
@@ -57,11 +61,13 @@ impl From<String> for AgeFailure {
     }
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 2ecaaa872844247337fd3a5835331411c8c3738aa92fa0bfb2f27431bc32d808 Parse the original observation timestamp and pass it to the native duration adapter.
 fn observed_age(ctx: &Value, w: &Value) -> Result<time::Duration, AgeFailure> {
     age_at(ctx, w, moment(ctx, "observed_at")?, None)
 }
 /// Check the local context producer's original timestamps with the same policy as the judge.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 525c2f1bdcd6bf353168dc2eb1708068733653167965e1672813c04797bc50b9 Decode the observation stream and serialize the proved observation_exit with its diagnostic.
 pub fn check_observation_age(input: impl std::io::Read) -> Result<(), (u8, String)> {
     let request: Value = serde_json::from_reader(input).map_err(|error| {
         (
@@ -80,6 +86,7 @@ pub fn check_observation_age(input: impl std::io::Read) -> Result<(), (u8, Strin
 }
 /// Admission can observe now without changing the original common context.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a386ea47415be258144874402f7ca15470f9cbf195e31959d9a995488a4dec0c Forward JSON observations without a published head timestamp to current_age.
 pub fn current_observation_age(
     ctx: &Value,
     w: &Value,
@@ -89,11 +96,13 @@ pub fn current_observation_age(
 }
 #[cfg(not(verus_keep_ghost))]
 impl NativeRound {
+    // verus-boundary a7ca29e250b40079c494e47137b5f3aa964c6259caf73a592c06e70f897c0718 Convert the JSON observation to time::OffsetDateTime and pass the retained head clock.
     pub fn age(&self, ctx: &Value, w: &Value) -> Result<time::Duration, String> {
         age_at(ctx, w, moment(ctx, "observed_at")?, self.head_time)
             .map_err(|failure| failure.message)
     }
 
+    // verus-boundary 4e6fd806aea04876b49dc91414b112a0c66a4c86e700721870814fe485ff81a5 Compare the original JSON publications and parse the timestamp after producer_consistent.
     pub(crate) fn from_producer(branch: &Value, ctx: &Value) -> Result<Self, String> {
         let published = branch["source"] == "github-branch-publication";
         let push = branch.get("head_publication");
@@ -111,6 +120,7 @@ impl NativeRound {
         })
     }
 
+    // verus-boundary 1440b39df17a424cc3f9b1fce8c9c515c9e989a581315f51d7ebdd741d9a82d9 Convert decimal nanoseconds through time and query current_observation_allowed before duration conversion.
     pub(crate) fn current_age(
         &self,
         ctx: &Value,
@@ -134,6 +144,7 @@ impl NativeRound {
     }
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 557f3d70333d809e089e007644890ae5e76dca6441d41acdf7c301a4f2828728 Normalize the time duration and JSON hour threshold into nanoseconds for checked_age_ns and assess_age.
 fn age_at(
     ctx: &Value,
     w: &Value,
@@ -174,6 +185,7 @@ fn age_at(
 }
 /// Bind a target push to the current check's retained GitHub event and CI report.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary e85b54be4c1a11ccd69332b82e0f5df7c7659a2e8c5474ee7beeeaa2d96ade7e Adapt JSON fields to push_bound and format the registered target ref.
 pub fn native_push_target<'a>(
     ctx: &Value,
     digest: &str,
@@ -344,6 +356,7 @@ pub fn published_round(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 386889c2b8a784b4d2d0906ac06df3a9ec0cbb6d2f715c224159f672587d3571 Read raw repository and run identity equality and numeric attempts for native_run_matches.
 fn same_native_run(run: &Value, detection: &Value) -> bool {
     verified_branch::native_run_matches(
         run["repository"] == detection["repository"],
@@ -405,6 +418,7 @@ pub(crate) fn native_round(
 
 /// Fixed Git/context inputs only. No branch discovery, wall clock or commit-date inference.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 04da4a51e4cbad9aaef6fbe7578ebdc0bea4b60e13c90f576c0fe3af74c3756e Open and close the native Git reader around the branch request.
 pub fn branch(root: &Path, candidate: &str, ctx: &Value, w: &Value) -> Result<Value, String> {
     let reader = facts::Reader::legacy(root)?;
     let result = with_reader(&reader, candidate, ctx, w, &NativeRound::default());

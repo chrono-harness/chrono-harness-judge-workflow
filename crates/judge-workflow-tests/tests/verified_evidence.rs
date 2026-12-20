@@ -112,6 +112,10 @@ fn query_keeps_both_raw_streams_and_requires_the_complete_declared_payload() {
 
 #[cfg(verus_keep_ghost)]
 fn empty_collection_acknowledgement_and_complete_session_line_are_distinct() {
+    let passed = policy::session::successful_exit(true, Some(0i32));
+    let failed = policy::session::successful_exit(false, Some(2i32));
+    let signal = policy::session::successful_exit(false, None::<i32>);
+    if passed.is_err() || failed != Err(Some(2i32)) || signal != Err(None) { panic!(); }
     let empty = policy::projects::collection_acknowledged(&[]);
     let extra = policy::projects::collection_acknowledged(&[10u8]);
     let complete = policy::session::complete_reply(&[0u8, 10]);

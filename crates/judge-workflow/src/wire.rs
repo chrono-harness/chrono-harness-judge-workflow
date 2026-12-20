@@ -31,14 +31,17 @@ use std::{cell::OnceCell, collections::BTreeMap, path::PathBuf};
 #[cfg(not(verus_keep_ghost))]
 type Other = BTreeMap<String, Value>;
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 64dc7c2a385c8588954869cc40fc89cb4924a418b3de02acc8e81f3c6f0fe037 Delegate hashing and hexadecimal encoding of the supplied bytes to sha2 and hex.
 pub fn sha256(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b5f1b7a8579f5c75e03791ccc990eb3ed641b6aa879d2d6492a4131c2cd1437c Delegate JSON canonicalization and serialization errors to serde_jcs.
 pub fn canonical<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {
     serde_jcs::to_vec(value).map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 0e753cb4137326ba364e75e6a7bff1d80680a60a95e2c93681ed58bbda5807be Connect the serde_jcs result and the sha2 callback through digest_canonical.
 pub fn digest<T: Serialize>(value: &T) -> Result<String, String> {
     digest_canonical(canonical(value), |bytes| sha256(&bytes))
 }
@@ -105,6 +108,7 @@ pub struct Request {
 }
 #[cfg(not(verus_keep_ghost))]
 impl Request {
+    // verus-boundary 33a8ca08157e500791671af95b45689e1695a3ab30800fe8542ef1ba2f7eee0b Memoize the installed runner lookup against the host PATH in OnceCell.
     pub fn runner_path(&self) -> Result<&std::path::Path, String> {
         self.bound_runner
             .get_or_init(|| {
@@ -120,6 +124,7 @@ impl Request {
             .map_err(Clone::clone)
     }
 
+    // verus-boundary 1415b9cd2f4050a2b25ce5498a3d745ac38b766b596a8d29f48bb8153b1fdcd8 Reuse a retained-artifacts-v1 process and send the supplied JSON operation.
     pub fn artifact<T: serde::de::DeserializeOwned>(&self, op: Value) -> Result<T, String> {
         self.artifacts
             .get_or_init(|| {
@@ -133,6 +138,7 @@ impl Request {
             .map_err(Clone::clone)?
             .call(&op)
     }
+    // verus-boundary 7e092505d120a34418476a5a0cf5bb610fe69689ff837f92400d87aabdc80bca Reuse a judge-evidence-v1 process and send the supplied JSON operation.
     pub fn evidence<T: serde::de::DeserializeOwned>(&self, op: Value) -> Result<T, String> {
         self.evidence
             .get_or_init(|| {
@@ -146,10 +152,12 @@ impl Request {
             .map_err(Clone::clone)?
             .call(&op)
     }
+    // verus-boundary aace11ad19e7dacbcb0a570fd756de283cd566188686d029069f39371caa342d Decode UTF-8 and request JSON deserialization over the evidence session.
     pub fn decode<T: serde::de::DeserializeOwned>(&self, bytes: &[u8]) -> Result<T, String> {
         let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         self.evidence(serde_json::json!({"operation":"decode-json","text":text}))
     }
+    // verus-boundary 29336a7abdaa22bfe49953784eae9097fbcf66e04d8f597ea5d2b4de12fb7a72 Close previously opened evidence and artifact pipes and propagate the first I/O error.
     pub fn finish(&mut self) -> Result<(), String> {
         if let Some(Ok(connection)) = self.evidence.take() {
             connection.finish()?;
