@@ -105,7 +105,7 @@ pub(crate) fn invoke(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 05a328e3f09652282059ac0f1bcd0552f465f307ecff9ca787ad2012edd5df30 Resolve select_program against JSON registration, launch the runner and write its framed request.
+// verus-boundary 987d1130e0693db23031002319c8cc48f6006b5501821810675ede0f357af61b Resolve select_program against JSON registration, launch the runner and write its framed request.
 pub(crate) fn run(
     req: &Request,
     config: &Value,
@@ -116,6 +116,7 @@ pub(crate) fn run(
 ) -> Result<Vec<u8>, String> {
     let name = format!("chrono-judge-{judge_id}");
     let tools = config["tools"].as_array().ok_or("missing workflow tools")?;
+    let registry = judges;
     let judges = judges["judges"]
         .as_array()
         .ok_or("missing workflow judges")?;
@@ -128,16 +129,31 @@ pub(crate) fn run(
                 .ok_or_else(|| format!("invalid registered {name} program"))?,
             None,
         ),
-        Program::Judge(judge) => (
-            judge["executable"]
+        Program::Judge(judge) => {
+            let path = judge["executable"]
                 .as_str()
-                .ok_or_else(|| format!("invalid {judge_id} judge executable"))?,
-            Some(
+                .ok_or_else(|| format!("invalid {judge_id} judge executable"))?;
+            let digest = if registry["schema_version"] == 2 {
+                let actual = crate::installed_judge::image_digest(&req.candidate.root.join(path))?;
+                if !crate::installed_judge::judge_image(
+                    config,
+                    registry,
+                    judge,
+                    &req.observations["retained"]["candidate"]["files"],
+                    &actual,
+                    &actual,
+                ) {
+                    return Err(format!("invalid {judge_id} judge image"));
+                }
+                actual
+            } else {
                 judge["sha256"]
                     .as_str()
-                    .ok_or_else(|| format!("missing {judge_id} judge checksum"))?,
-            ),
-        ),
+                    .ok_or_else(|| format!("missing {judge_id} judge checksum"))?
+                    .to_owned()
+            };
+            (path, Some(digest))
+        }
         Program::Default => (name.as_str(), None),
     };
     let program = if digest.is_some() {

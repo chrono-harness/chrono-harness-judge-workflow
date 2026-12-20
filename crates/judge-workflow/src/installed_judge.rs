@@ -2,6 +2,15 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn image_policy(v5: bool, v2: bool, legacy_fields: bool, pinned: bool,
+    observed: bool, retained: bool) -> (ok: bool)
+    ensures ok == if v5 || v2 { v5 && v2 && !legacy_fields && observed && retained }
+        else { pinned },
+{
+    if v5 || v2 { v5 && v2 && !legacy_fields && observed && retained }
+    else { pinned }
+}
+
 pub fn executable_entry(regular: bool, access: Option<i32>) -> (ok: bool)
     ensures ok == (regular && access == Some(0i32)),
 {
@@ -41,6 +50,51 @@ pub fn first_executable<F: Fn(usize) -> bool>(
 
 #[cfg(not(verus_keep_ghost))]
 use std::path::Path;
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary ec33ad57ce6cbfe50f38b7a3fe9ac9639ff91de1dd4606d16e8ad64b4837bf27 Stream the resolved file through SHA-256 to compare the current image with its process receipt.
+pub(crate) fn image_digest(path: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut digest = digest_io::IoWrapper(Sha256::new());
+    std::io::copy(&mut file, &mut digest).map_err(|e| e.to_string())?;
+    Ok(hex::encode(digest.0.finalize()))
+}
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary 996177f8db72ea463bebbac34fcc15d78bd525aa59e123f569d498b28773aa1d Project the registry, actual file and candidate input receipts into image_policy.
+pub(crate) fn judge_image(
+    config: &serde_json::Value,
+    registry: &serde_json::Value,
+    definition: &serde_json::Value,
+    files: &serde_json::Value,
+    actual: &str,
+    digest: &str,
+) -> bool {
+    let v5 = config["schema_version"] == 5;
+    let retained = config["environment"]["inputs"]
+        .as_array()
+        .is_some_and(|inputs| {
+            inputs
+                .iter()
+                .filter(|input| input["location"] == definition["executable"])
+                .all(|input| {
+                    input["id"]
+                        .as_str()
+                        .is_some_and(|id| files[id]["sha256"] == digest)
+                })
+        });
+    image_policy(
+        v5,
+        registry["schema_version"] == 2,
+        ["sha256", "version", "binary_id"]
+            .iter()
+            .any(|key| definition.get(key).is_some()),
+        registry["schema_version"] == 1 && definition["sha256"] == digest,
+        actual == digest,
+        retained,
+    )
+}
 
 /// The runner records the resolved executable. Re-resolve the registered path
 /// when binding the observation so a missing or redirected link fails closed.

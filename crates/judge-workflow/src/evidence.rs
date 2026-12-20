@@ -81,7 +81,7 @@ use crate::routes::{self, Execution};
 #[cfg(not(verus_keep_ghost))]
 use crate::verified_execution;
 #[cfg(not(verus_keep_ghost))]
-use crate::wire::{self, Process as ProcessResult, Request, Response, Scope, Status, sha256};
+use crate::wire::{self, Process as ProcessResult, Request, Response, Scope, Status};
 #[cfg(not(verus_keep_ghost))]
 use crate::{verified_certificate, verified_evidence};
 #[cfg(not(verus_keep_ghost))]
@@ -348,7 +348,7 @@ pub fn inputs(
     Ok(e)
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary fcd9e2842969219531870c0902b26c7743d2eabbde51f3314b3402aad897128a Project route context and JSON executable facts through complete_predecessors, executable_matches, declaration and admit_method.
+// verus-boundary 4a644b5943e3216cf971e46a9e8f2d478603883c567445aa25c18a6f0d11f200 Project route context and JSON executable facts through complete_predecessors, executable_matches, declaration and admit_method.
 pub fn binding(
     req: &Request,
     r: &Registry,
@@ -396,6 +396,16 @@ pub fn binding(
         .as_array()
         .ok_or("E_WORKFLOW_EVIDENCE: missing actual judge observations")?;
     let configured = r.judges["judges"].as_array().unwrap();
+    let image_matches = |definition: &Value, actual: &str, digest: &str| {
+        crate::installed_judge::judge_image(
+            &r.config,
+            &r.judges,
+            definition,
+            &req.observations["retained"]["candidate"]["files"],
+            actual,
+            digest,
+        )
+    };
     let mut seen = BTreeSet::new();
     for v in records {
         let (response, p) = record(req, v)?;
@@ -412,7 +422,8 @@ pub fn binding(
                     definition["executable"].as_str().unwrap(),
                     &p.executable,
                 ),
-                2 => definition["sha256"] == p.sha256,
+                2 => crate::installed_judge::image_digest(&p.executable)
+                    .is_ok_and(|actual| image_matches(definition, &actual, &p.sha256)),
                 3 => p.cwd == req.candidate.root,
                 _ => p.environment == plan.environment,
             })
@@ -446,14 +457,13 @@ pub fn binding(
         }
     }
     let myself = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bytes = std::fs::read(&myself).map_err(|e| e.to_string())?;
     let index = verified_certificate::unique_record(configured.len(), |i| {
         configured[i]["id"] == req.judge_id
     })
     .ok_or("E_WORKFLOW_EVIDENCE: current workflow executable")?;
     let definition = &configured[index];
-    let digest = sha256(&bytes);
-    let same_digest = definition["sha256"] == digest;
+    let digest = crate::installed_judge::image_digest(&myself)?;
+    let same_digest = image_matches(definition, &digest, &digest);
     let resolved = same_digest
         && crate::installed_judge::matches(
             &req.candidate.root,
