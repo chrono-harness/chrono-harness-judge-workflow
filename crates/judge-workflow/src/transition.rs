@@ -2,6 +2,25 @@
 use vstd::prelude::*;
 
 verus! {
+pub fn matches_versions(old: Option<u64>, new: Option<u64>, from: u64, to: u64)
+    -> (matched: bool)
+    ensures matched == (old == Some(from) && new == Some(to)),
+{
+    old == Some(from) && new == Some(to)
+}
+
+pub fn retired_id(id: Option<&str>) -> (out: Result<&str, &'static str>)
+    ensures out == match id {
+        Some(value) => Ok(value),
+        None => Err("invalid removed test identity"),
+    },
+{
+    match id {
+        Some(value) => Ok(value),
+        None => Err("invalid removed test identity"),
+    }
+}
+
 /// Only changed schema pairs contribute a migration requirement.
 pub fn schema_change(before: u64, after: u64) -> (change: Option<(u64,u64)>)
     ensures change == if before != after { Some((before,after)) } else { None },
@@ -24,6 +43,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 /// Adjudicate changed/removed identities; unchanged historical records are context.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b328515ced7945978b861d821fe9681692a93ad65fc2ea6159dc499ed04685ab Load both Git snapshots, collect matching migrations via schema_change and matches_versions, and serialize the outcomes of admit_declaration and admit_migration.
 pub fn evaluate(
     reader: &facts::Reader,
     req: &Request,
@@ -67,7 +87,14 @@ pub fn evaluate(
             .as_array()
             .unwrap()
             .iter()
-            .filter(|m| m["from_version"] == from && m["to_version"] == to)
+            .filter(|m| {
+                matches_versions(
+                    m["from_version"].as_u64(),
+                    m["to_version"].as_u64(),
+                    from,
+                    to,
+                )
+            })
             .collect();
         super::verified_transition::admit_declaration(rows.len())
             .map_err(super::verified_transition::MigrationError::message)?;
@@ -116,6 +143,7 @@ pub fn evaluate(
 
 /// Resolve required repairs before reporting the declared test and owner retirements.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 12aae832c527ce50fc6448d72266676ed32141cb5a4e516113f4ab54422a976f Serialize the registration iterator results after transition_inputs, repair_node, repair_target and repair_is_complete.
 pub fn retirement_reports(
     changes: Option<&Changes>,
     impact: &Value,
@@ -168,6 +196,7 @@ pub fn retirement_reports(
 
 /// Assemble the workflow report for one removed test from the registered views.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary e4bfd3349cce31cb7649dfe1f5a03e33dde1576dbb565e21d7bb309493327552 Read the test key prefix and JSON retirement list and format the retired_id and retirement_status results.
 pub fn retired_test_report(
     node: &str,
     replacement: &Result<Option<String>, String>,
@@ -176,9 +205,7 @@ pub fn retired_test_report(
     receipts: &BTreeMap<String, Option<String>>,
     old_costs: &Value,
 ) -> Result<Value, String> {
-    let id = node
-        .strip_prefix("test:")
-        .ok_or("invalid removed test identity")?;
+    let id = retired_id(node.strip_prefix("test:"))?;
     let request = replacement.as_ref().map_err(Clone::clone)?.as_deref();
     let execution = request.and_then(|to| tests.get(to));
     let listed = impact["retired_tests"]

@@ -20,6 +20,58 @@ use policy::evidence::{InputIdentity, input_identity};
 
 verus! {
 #[cfg(verus_keep_ghost)]
+fn unique_declarations_and_matching_judges() {
+    use policy::evidence::{complete_predecessors, declaration, executable_matches};
+    expect(complete_predecessors(2, 2, 2));
+    expect(!complete_predecessors(2, 2, 1));
+    expect(!complete_predecessors(2, 1, 1));
+    expect(!complete_predecessors(1, 2, 1));
+    expect(!executable_matches(false, true));
+    expect(!executable_matches(true, false));
+    expect(executable_matches(true, true));
+    let one = [42u8];
+    let two = [42u8, 42u8];
+    expect(declaration::<u8>(None).is_none());
+    expect(declaration(Some(&two)).is_none());
+    expect(declaration(Some(&one)) == Some(&42u8));
+}
+
+#[cfg(verus_keep_ghost)]
+fn input_schema_and_both_endpoints_are_required() {
+    use policy::evidence::{execution_record, execution_scope, valid_inputs, location_kind};
+    let schema = Some("chrono-effective-inputs/v2");
+    expect(valid_inputs(schema, true, true, true));
+    expect(valid_inputs(Some("chrono-effective-inputs/v1"), true, true, true));
+    expect(!valid_inputs(None, true, true, true));
+    expect(!valid_inputs(Some("unknown"), true, true, true));
+    expect(!valid_inputs(schema, false, true, true));
+    expect(!valid_inputs(schema, true, false, true));
+    expect(!valid_inputs(schema, true, true, false));
+    expect(!execution_scope(true, false));
+    expect(execution_scope(false, false));
+    expect(execution_scope(true, true));
+    expect(execution_record(Some(4), false).is_none());
+    expect(execution_record(None, true).is_none());
+    expect(execution_record(Some(4), true) == Some(4));
+    let local = location_kind(true);
+    let outside = location_kind(false);
+    assert(local@ == "host"@ && outside@ == "external"@);
+}
+
+#[cfg(verus_keep_ghost)]
+fn registration_error_precedes_missing_replay() {
+    use policy::registration::{ViewResult, view_result};
+    let failed = view_result(Some(12u8), true, None);
+    let missing = view_result(None::<u8>, true, Some(false));
+    let confirmed = view_result(None::<u8>, true, Some(true));
+    let direct = view_result(None::<u8>, false, None);
+    assert(failed == ViewResult::Reported(12u8));
+    assert(missing == ViewResult::<u8>::MissingReplay);
+    assert(confirmed == ViewResult::<u8>::Accepted);
+    assert(direct == ViewResult::<u8>::Accepted);
+}
+
+#[cfg(verus_keep_ghost)]
 fn unresolved_programs_and_failed_queries() {
     use policy::query::{Program, Transport, select_program, transport};
     use policy::installed::{executable_entry, resolved_path};

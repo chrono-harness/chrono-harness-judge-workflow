@@ -52,6 +52,7 @@ use serde_json::{Value, json as value};
 #[cfg(not(verus_keep_ghost))]
 use std::{collections::BTreeSet, fs, path::Path};
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 86f349e436d3e4fa8c589cdf0ca601f6ebfbab15c44b75bdfc61a4e602bcb2d5 Resolve the configured state_path via the runner checked-path service.
 fn location(req: &Request, r: &Registry) -> Result<std::path::PathBuf, String> {
     let path = r.workflow["integration"]["evidence"]
         .as_str()
@@ -116,6 +117,7 @@ pub fn produce(
     )
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9f2ba334586fe691e372e7ecb48402f928b88e4fe1e4591727a5fd91090acd64 Collect JSON fields by key and pass the observed equality to agreed_output.
 fn report_output<'a>(report: &'a Value, key: &str) -> Result<&'a Value, String> {
     let values: Vec<_> = report["judges"]
         .as_array()
@@ -128,6 +130,7 @@ fn report_output<'a>(report: &'a Value, key: &str) -> Result<&'a Value, String> 
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary beba5ef7bc9c3516ff5796acfa86f7c3aa2e396d0b2c3277e04126737c4d7418 Compare native JSON pairs through the verified first_mismatch search.
 fn matching_values(pairs: &[(&Value, &Value)]) -> bool {
     verified_certificate::first_mismatch(pairs.len(), |i| pairs[i].0 == pairs[i].1).is_none()
 }
