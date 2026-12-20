@@ -528,9 +528,8 @@ pub fn history_distance(
     let mut difference = |include: &str, exclude: &str| {
         query(json!({"op":"reachable-difference-count", "include":include, "exclude":exclude}))
     };
-    let mut contains = |tip: &str, commit: &str| {
-        difference(commit, tip).map(verified_branch::reachable_from_tip)
-    };
+    let mut contains =
+        |tip: &str, commit: &str| difference(commit, tip).map(verified_branch::reachable_from_tip);
     for boundary in boundaries {
         if verified_branch::truncates_branch_history(
             contains(dev, boundary)?,
