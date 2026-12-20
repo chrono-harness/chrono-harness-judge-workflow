@@ -63,6 +63,7 @@ fn location(req: &Request, r: &Registry) -> Result<std::path::PathBuf, String> {
     req.artifact(value!({"operation":"checked-path","path":path}))
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9b1c61775f4a3664c239397798d828a7c4475870f16afb56e7e7eb29ff74fda7 Collect the declared JSON keys and their cardinality for admit_binding.
 pub fn validate_bind(r: &Registry) -> Result<(), String> {
     let keys = r.workflow["integration"]["bind"].as_array().unwrap();
     let supplied: BTreeSet<_> = keys.iter().filter_map(Value::as_str).collect();
@@ -80,6 +81,7 @@ pub fn validate_bind(r: &Registry) -> Result<(), String> {
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 85f5169c680d9b893665cbe805bdead11352ab2dda51fec9f37049fd425c4cd7 Serialize producer_fields and retained proof data to the checked state path with the native filesystem.
 pub fn produce(
     req: &Request,
     r: &Registry,
@@ -136,6 +138,7 @@ fn matching_values(pairs: &[(&Value, &Value)]) -> bool {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 039182f7332453fc45ec64df942c49a7424ea1584fd86a2bb6ff5ac5971c4e62 Read the retained evidence and invoke the runner, routes and projects queries, adapting their fields to the producer, report, age and integration predicates.
 pub fn consume(
     queries: &mut crate::registration::QueryFacts,
     reader: &crate::facts::Reader,
@@ -178,7 +181,8 @@ pub fn consume(
         let candidate = producer["candidate"]
             .as_str()
             .ok_or("missing producer candidate")?;
-        if reader.verify_oid(candidate)? != req.candidate.tree {
+        if !verified_certificate::producer_tree(&reader.verify_oid(candidate)?, &req.candidate.tree)
+        {
             return Err("producer candidate tree differs".into());
         }
         let old_ctx = &proof["context"];
@@ -275,12 +279,17 @@ pub fn consume(
                 );
             }
         }
-        let report = match report.get("report_encoding") {
-            None => report,
-            Some(encoding) if encoding == "chrono-scoped-report/v1" => {
+        use verified_certificate::Encoding;
+        let marker = report.get("report_encoding");
+        let report = match verified_certificate::report_encoding(
+            marker.is_some(),
+            marker.and_then(Value::as_str),
+        ) {
+            Encoding::Plain => report,
+            Encoding::Scoped => {
                 req.evidence(value!({"operation":"expand-scoped-report","report":report}))?
             }
-            Some(_) => return Err("unsupported producer report encoding".into()),
+            Encoding::Unsupported => return Err("unsupported producer report encoding".into()),
         };
         if !verified_certificate::admit_report_status(report["status"].as_str())
             || !matching_values(&[
@@ -454,9 +463,8 @@ pub fn consume(
         if let Some(observation) = observation {
             round.current_age(old_ctx, &r.workflow, observation)?;
         }
-        if crate::branch::with_reader(reader, candidate, &now, &r.workflow, &round)?["kind"]
-            != "integration"
-        {
+        let branch = crate::branch::with_reader(reader, candidate, &now, &r.workflow, &round)?;
+        if !verified_certificate::integration_branch(branch["kind"].as_str()) {
             return Err("producer is not integration".into());
         }
         Ok(
