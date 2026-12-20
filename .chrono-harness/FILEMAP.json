@@ -128,6 +128,10 @@
       "cost": "unmeasured",
       "edges": [
         {
+          "kind": "runtime-input",
+          "to": "project:judge-workflow"
+        },
+        {
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
         }
@@ -245,6 +249,10 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": [
+        {
+          "kind": "runtime-input",
+          "to": "project:judge-workflow"
+        },
         {
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
@@ -1241,10 +1249,6 @@
           {
             "path": "crates/judge-workflow/src/verified_branch.rs",
             "operation": "verify.judge-workflow"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_branch.rs",
-            "operation": "verify.judge-workflow-tests"
           }
         ]
       }
@@ -1266,10 +1270,6 @@
           {
             "path": "crates/judge-workflow/src/verified_certificate.rs",
             "operation": "verify.judge-workflow-certificate"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_certificate.rs",
-            "operation": "verify.judge-workflow-certificate-tests"
           }
         ]
       }
@@ -1291,10 +1291,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1316,10 +1312,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1341,10 +1333,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1366,10 +1354,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1423,10 +1407,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1448,10 +1428,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1473,10 +1449,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1498,10 +1470,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1523,10 +1491,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1548,10 +1512,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1573,10 +1533,6 @@
           {
             "path": "crates/judge-workflow/src/verified_transition.rs",
             "operation": "verify.judge-workflow-transition"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_transition.rs",
-            "operation": "verify.judge-workflow-transition-tests"
           }
         ]
       }
@@ -1598,10 +1554,6 @@
           {
             "path": "crates/judge-workflow/src/verified_branch.rs",
             "operation": "verify.judge-workflow"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_branch.rs",
-            "operation": "verify.judge-workflow-tests"
           }
         ]
       }
@@ -1623,10 +1575,6 @@
           {
             "path": "crates/judge-workflow/src/verified_certificate.rs",
             "operation": "verify.judge-workflow-certificate"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_certificate.rs",
-            "operation": "verify.judge-workflow-certificate-tests"
           }
         ]
       }
@@ -1648,10 +1596,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -1673,10 +1617,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1698,10 +1638,6 @@
           {
             "path": "crates/judge-workflow/src/verified_execution.rs",
             "operation": "verify.judge-workflow-execution"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_execution.rs",
-            "operation": "verify.judge-workflow-execution-tests"
           }
         ]
       }
@@ -1723,10 +1659,6 @@
           {
             "path": "crates/judge-workflow/src/verified_transition.rs",
             "operation": "verify.judge-workflow-transition"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_transition.rs",
-            "operation": "verify.judge-workflow-transition-tests"
           }
         ]
       }
@@ -1748,10 +1680,6 @@
           {
             "path": "crates/judge-workflow/src/verified_evidence.rs",
             "operation": "verify.judge-workflow-evidence"
-          },
-          {
-            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
-            "operation": "verify.judge-workflow-evidence-tests"
           }
         ]
       }
@@ -2181,6 +2109,7 @@
   "execution_plans": {
     "test:judge-workflow-tests": {
       "operations": [
+        "validate.workflow-contracts",
         "verify.judge-workflow",
         "verify.judge-workflow-evidence",
         "verify.judge-workflow-execution",
