@@ -39,6 +39,52 @@ fn registered_installation_link_must_resolve_to_the_observed_executable() {
     fs::remove_dir_all(scratch).unwrap();
 }
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn judge_images_follow_the_actual_receipt_and_declared_candidate_inputs() {
+    use serde_json::json;
+    let path = std::env::current_exe().unwrap();
+    let digest = installed_judge::image_digest(&path).unwrap();
+    let config =
+        json!({"schema_version":5,"environment":{"inputs":[{"location":"bin/j","id":"tool"}]}});
+    let registry = json!({"schema_version":2});
+    let definition = json!({"executable":"bin/j"});
+    let files = json!({"tool":{"sha256":digest}});
+    let admit = |d: &serde_json::Value, f: &serde_json::Value, observed: &str| {
+        installed_judge::judge_image(&config, &registry, d, f, &digest, observed)
+    };
+    assert!(admit(&definition, &files, &digest));
+    assert!(!admit(&definition, &json!({}), &digest));
+    let other = "a".repeat(64);
+    assert!(!admit(
+        &definition,
+        &json!({"tool":{"sha256":other}}),
+        &digest
+    ));
+    assert!(!admit(
+        &definition,
+        &json!({"tool":{"sha256":other}}),
+        &other
+    ));
+    for field in ["version", "binary_id", "sha256"] {
+        let mut pinned = definition.clone();
+        pinned[field] = json!(null);
+        assert!(!admit(&pinned, &files, &digest));
+    }
+    let legacy = |hash| {
+        installed_judge::judge_image(
+            &json!({"schema_version":4}),
+            &json!({"schema_version":1}),
+            &json!({"sha256":hash}),
+            &json!({}),
+            &digest,
+            &digest,
+        )
+    };
+    assert!(legacy(&digest));
+    assert!(!legacy(&other));
+}
+
 #[cfg(all(unix, not(verus_keep_ghost)))]
 #[test]
 fn request_uses_the_first_executable_on_its_path_only_if_its_bytes_match() {
@@ -89,6 +135,12 @@ fn expect(value: bool) requires value { if !value { panic!(); } }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn path_order_stops_at_the_first_executable_and_checks_its_digest() {
+    expect(installed_judge::image_policy(true, true, false, false, true, true));
+    expect(!installed_judge::image_policy(true, false, false, true, true, true));
+    expect(!installed_judge::image_policy(false, true, false, true, true, true));
+    expect(!installed_judge::image_policy(true, true, true, true, true, true));
+    expect(!installed_judge::image_policy(true, true, false, false, false, true));
+    expect(!installed_judge::image_policy(true, true, false, false, true, false));
     let available = |i: usize| -> (result: bool)
         ensures result == (i == 1 || i == 2), { i == 1 || i == 2 };
     expect(installed_judge::first_executable(0, available).is_none());
