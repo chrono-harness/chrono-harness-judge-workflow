@@ -2,6 +2,31 @@
 use vstd::prelude::*;
 
 verus! {
+pub enum Program<T> { Tool(T), Judge(T), Default }
+
+pub fn select_program<T>(tool: Option<T>, judge: Option<T>) -> (selected: Program<T>)
+    ensures selected == match (tool, judge) {
+        (Some(t), _) => Program::Tool(t),
+        (None, Some(j)) => Program::Judge(j),
+        (None, None) => Program::Default,
+    },
+{
+    if let Some(t) = tool { Program::Tool(t) }
+    else if let Some(j) = judge { Program::Judge(j) }
+    else { Program::Default }
+}
+
+pub enum Transport<E> { Reply, Runner, Write(E) }
+
+pub fn transport<E>(success: bool, written: Result<(), E>) -> (out: Transport<E>)
+    ensures out == if !success { Transport::Runner } else {
+        match written { Ok(()) => Transport::Reply, Err(e) => Transport::Write(e) }
+    },
+{
+    if !success { return Transport::Runner; }
+    match written { Ok(()) => Transport::Reply, Err(e) => Transport::Write(e) }
+}
+
 pub enum CommandReply<'a> { Success(&'a [u8]), Rejected(&'a [u8]) }
 
 pub fn selected_stream<'a>(exit: i32, stdout: &'a [u8], stderr: &'a [u8]) -> (stream: CommandReply<'a>)
@@ -61,6 +86,7 @@ use std::{
 };
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary bf38339ce9389c1b7381b4fe9b97580d52e93daeaad0c0694ec787994f233086 Forward the selected registries to the command adapter.
 pub(crate) fn invoke(
     req: &Request,
     registry: &Registry,
@@ -79,6 +105,7 @@ pub(crate) fn invoke(
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 05a328e3f09652282059ac0f1bcd0552f465f307ecff9ca787ad2012edd5df30 Resolve select_program against JSON registration, launch the runner and write its framed request.
 pub(crate) fn run(
     req: &Request,
     config: &Value,
@@ -94,15 +121,14 @@ pub(crate) fn run(
         .ok_or("missing workflow judges")?;
     let registered = tools.iter().find(|tool| tool["id"] == name);
     let bound = judges.iter().find(|judge| judge["id"] == judge_id);
-    let (program, digest) = if let Some(tool) = registered {
-        (
+    let (program, digest) = match select_program(registered, bound) {
+        Program::Tool(tool) => (
             tool["program"]
                 .as_str()
                 .ok_or_else(|| format!("invalid registered {name} program"))?,
             None,
-        )
-    } else if let Some(judge) = bound {
-        (
+        ),
+        Program::Judge(judge) => (
             judge["executable"]
                 .as_str()
                 .ok_or_else(|| format!("invalid {judge_id} judge executable"))?,
@@ -111,9 +137,8 @@ pub(crate) fn run(
                     .as_str()
                     .ok_or_else(|| format!("missing {judge_id} judge checksum"))?,
             ),
-        )
-    } else {
-        (name.as_str(), None)
+        ),
+        Program::Default => (name.as_str(), None),
     };
     let program = if digest.is_some() {
         req.candidate
@@ -160,6 +185,7 @@ pub(crate) fn run(
 
 /// Decode the runner's outer status and its complete delegated command result.
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 9e36f458afd27c48dd99e1be5f26e8f812c9f887aed65d3f20da5094d1a0745c Adapt the child status, JSON lengths and UTF-8 diagnostics using transport, header_end, split_payload and selected_stream.
 pub fn decode_query_result(
     name: &str,
     command: &str,
@@ -167,12 +193,15 @@ pub fn decode_query_result(
     written: Result<(), String>,
     output: std::process::Output,
 ) -> Result<Vec<u8>, String> {
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr)
-            .trim_end_matches('\n')
-            .into());
+    match transport(output.status.success(), written) {
+        Transport::Runner => {
+            return Err(String::from_utf8_lossy(&output.stderr)
+                .trim_end_matches('\n')
+                .into());
+        }
+        Transport::Write(error) => return Err(error),
+        Transport::Reply => {}
     }
-    written?;
     #[derive(Deserialize)]
     struct Lengths {
         exit_code: i32,
