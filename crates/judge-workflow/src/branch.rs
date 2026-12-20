@@ -378,13 +378,78 @@ fn same_native_run(run: &Value, detection: &Value) -> bool {
     )
 }
 
+/// Select a target from the original event and the provider used by both CI stages.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 4a0533380bfd1d485a62105f9cd4a1b588b44f9493ae8ccda05b6c6eff9494fc Read the original report and payload selected by round_source, bind them via replay_matches and query Git parents for the PR adapter.
+// verus-boundary 1c0652d6a753754707fa91a7b914d5ede73b8d96b466c8dc1966d858f71ceb05 Extract event-specific declarations and fixed provider bytes for integration_target.
+pub fn registered_target<'a>(
+    workflow: &'a Value,
+    config: &Value,
+    report: &Value,
+    payload: &'a Value,
+    bound: bool,
+    read: impl FnOnce(&str) -> Result<(Vec<u8>, Value), String>,
+) -> Result<&'a str, String> {
+    let primary = text(workflow, "target_branch")?;
+    let invalid = "E_BRANCH_CONTEXT: unregistered native integration target";
+    let (target, key) = match report["event"].as_str() {
+        Some("pull_request") => (
+            text(&payload["pull_request"]["base"], "ref")?,
+            "pull_request_branches",
+        ),
+        Some("push") => (
+            text(payload, "ref")?
+                .strip_prefix("refs/heads/")
+                .ok_or(invalid)?,
+            "push_branches",
+        ),
+        _ => return Err(invalid.into()),
+    };
+    if target == primary {
+        return Ok(primary);
+    }
+    let prefix = text(workflow, "integration_prefix")?;
+    let suffix = required_text(target.strip_prefix(prefix)).is_some();
+    let ci = &config["canonical_check"]["inputs"]["ci"];
+    let argv = ci["argv"].as_array().ok_or(invalid)?;
+    if !bound
+        || !suffix
+        || ci["operation"] != "prepare.check.ci"
+        || ci["tool"] != "chrono-ci"
+        || argv.first().and_then(Value::as_str) != Some("check-inputs")
+        || argv.get(1).and_then(Value::as_str) != Some("--config")
+        || argv.iter().skip(3).any(|v| v == "--config")
+    {
+        return Err(invalid.into());
+    }
+    let path = argv.get(2).and_then(Value::as_str).ok_or(invalid)?;
+    let (bytes, provider) = read(path)?;
+    let collection = &provider["collection"];
+    let listed = provider["schema"] == "chrono-github-units/v2"
+        && collection["schema"] == "chrono-github-ci/v4"
+        && collection[key]
+            .as_array()
+            .is_some_and(|branches| branches.iter().any(|v| v == target));
+    if !verified_branch::integration_target(
+        bound,
+        suffix,
+        listed,
+        &crate::wire::sha256(&bytes),
+        report["provider_sha256"].as_str(),
+        report["detection"]["provider_sha256"].as_str(),
+    ) {
+        return Err(invalid.into());
+    }
+    Ok(target)
+}
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary 5df4856596e70d0a95a805af654347d6a9ee154652096168d60e4c92b89b5132 Read the original report and payload, resolve the candidate provider and query Git parents for the PR adapter.
 pub(crate) fn native_round(
     req: &crate::wire::Request,
     reader: &facts::Reader,
     ctx: &Value,
     workflow: &Value,
+    config: &Value,
 ) -> Result<NativeRound, String> {
     let prep = &req.observations["preparation"]["result"];
     let evidence = &prep["evidence"];
@@ -411,13 +476,18 @@ pub(crate) fn native_round(
     let report =
         original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]}))?;
     let payload = original(&evidence["payload"])?;
-    let target = text(workflow, "target_branch")?;
     if !verified_branch::replay_matches(
         evidence["event"] == report["event"],
         evidence["source"] == report["source"],
     ) {
         return Err("E_BRANCH_CONTEXT: native event differs from its report".into());
     }
+    let target = registered_target(workflow, config, &report, &payload, reader.bound, |path| {
+        let bytes: Vec<u8> =
+            reader.call(json!({"op":"blob-bytes","commit":req.candidate.commit,"path":path}))?;
+        let provider = req.decode(&bytes)?;
+        Ok((bytes, provider))
+    })?;
     if push {
         let target = native_push_target(ctx, &req.context.sha256, target, &report, &payload)?;
         return Ok(NativeRound {

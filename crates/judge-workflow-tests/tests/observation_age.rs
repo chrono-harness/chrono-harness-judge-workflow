@@ -121,6 +121,83 @@ fn distinguishes_invalid_context_from_staleness() {
 }
 
 #[cfg(not(verus_keep_ghost))]
+fn integration_target<'a>(
+    report: &Value,
+    payload: &'a Value,
+    bound: bool,
+) -> Result<&'a str, String> {
+    let config = json!({"canonical_check":{"inputs":{"ci":{
+        "operation":"prepare.check.ci","tool":"chrono-ci",
+        "argv":["check-inputs","--config","custom/ci.json"]
+    }}}});
+    static POLICY: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        json!({
+            "target_branch":"dev","integration_prefix":"integration-"
+        })
+    });
+    chrono_judge_workflow::registered_target(&POLICY, &config, report, payload, bound, |path| {
+        assert_eq!(path, "custom/ci.json");
+        let bytes = provider_bytes();
+        let doc = serde_json::from_slice(&bytes).unwrap();
+        Ok((bytes, doc))
+    })
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn provider_bytes() -> Vec<u8> {
+    serde_json::to_vec(&json!({"schema":"chrono-github-units/v2","collection":{
+        "schema":"chrono-github-ci/v4",
+        "pull_request_branches":["integration-tests","integration-pr","main","integration-"],
+        "push_branches":["integration-tests","integration-push","main","integration-"]
+    }}))
+    .unwrap()
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn bind_provider(report: &mut Value) {
+    use sha2::{Digest, Sha256};
+    let digest = hex::encode(Sha256::digest(provider_bytes()));
+    report["provider_sha256"] = json!(digest);
+    report["detection"]["provider_sha256"] = json!(digest);
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn native_target_requires_the_exact_event_list_and_both_original_digests() {
+    for (event, other) in [
+        ("push", "integration-pr"),
+        ("pull_request", "integration-push"),
+    ] {
+        let mut report = json!({"event":event,"detection":{}});
+        bind_provider(&mut report);
+        let payload = |name: &str| json!({"ref":format!("refs/heads/{name}"),"pull_request":{"base":{"ref":name}}});
+        for target in [
+            other,
+            "integration-",
+            "integration-missing",
+            "integration-tests/x",
+            "main",
+        ] {
+            assert!(
+                integration_target(&report, &payload(target), true).is_err(),
+                "{event} {target}"
+            );
+        }
+        assert_eq!(
+            integration_target(&report, &payload("dev"), false),
+            Ok("dev")
+        );
+        let original = payload("integration-tests");
+        assert!(integration_target(&report, &original, false).is_err());
+        for field in ["/provider_sha256", "/detection/provider_sha256"] {
+            let mut altered = report.clone();
+            *altered.pointer_mut(field).unwrap() = json!("wrong");
+            assert!(integration_target(&altered, &original, true).is_err());
+        }
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
 #[test]
 fn native_push_binds_the_report_and_event_to_the_requested_range() {
     use chrono_judge_workflow::native_push_target;
@@ -141,6 +218,21 @@ fn native_push_binds_the_report_and_event_to_the_requested_range() {
     let mut forced = payload.clone();
     forced["forced"] = json!(true);
     assert_eq!(admit(&ctx, &report, &forced), Ok("dev"));
+
+    let mut registered = report.clone();
+    bind_provider(&mut registered);
+    let mut push = payload.clone();
+    push["ref"] = json!("refs/heads/integration-tests");
+    let target = integration_target(&registered, &push, true).unwrap();
+    assert_eq!(
+        native_push_target(&ctx, "context", target, &registered, &push),
+        Ok("integration-tests")
+    );
+    for key in ["before", "after", "ref", "created", "deleted"] {
+        let mut changed = push.clone();
+        changed[key] = Value::Null;
+        assert!(native_push_target(&ctx, "context", target, &registered, &changed).is_err());
+    }
 
     for (original, paths) in [
         (&ctx, &["/operation", "/run_kind", "/dev_tip"][..]),
@@ -226,6 +318,22 @@ fn published_branch_is_bound_to_the_pull_merge() {
         "base":{"ref":"main","repo":{"full_name":target}},
         "head":{"ref":"feat/ordinary","repo":{"full_name":"writer/books"},"sha":"source"}}});
     let parents = ["base".to_string(), "source".to_string()];
+    let mut pr = payload.clone();
+    pr["pull_request"]["base"]["ref"] = json!("integration-tests");
+    let mut bound = report.clone();
+    bind_provider(&mut bound);
+    let registered = integration_target(&bound, &pr, true).unwrap();
+    assert!(published_round(&ctx, "ctx", registered, &bound, &pr, &parents).is_err());
+    let mut merge = ctx.clone();
+    merge["github_branch_publication"]["target_ref"] = json!(registered);
+    let publication = &merge["github_branch_publication"];
+    let recorded = &mut bound["detection"]["worktree_observation"]["origin"];
+    recorded["publication"] = publication.clone();
+    recorded["source_context_sha256"] = json!(hex::encode(Sha256::digest(
+        serde_json::to_vec(publication).unwrap()
+    )));
+    assert!(published_round(&merge, "ctx", registered, &bound, &pr, &parents).is_ok());
+    assert!(published_round(&merge, "ctx", registered, &bound, &pr, &parents[..1]).is_err());
     // Digest-valid detector evidence must still describe this head and its original base.
     let fixed = |change: &str, replacement: Value| {
         let mut context = ctx.clone();
