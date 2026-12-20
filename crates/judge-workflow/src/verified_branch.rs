@@ -50,6 +50,88 @@ pub fn ordered_admission(birth: i128, admission: i128, landing: i128) -> (valid:
 
 pub enum ObservationFailure { Stale, Invalid }
 
+pub fn producer_consistent(published: bool, has_push: bool, same_push: bool) -> (ok: bool)
+    ensures ok == (same_push && (has_push ==> published)),
+{
+    same_push && (!has_push || published)
+}
+
+/// A later attempt may reuse an earlier detection from the same run.
+pub fn native_run_matches(same_repository: bool, same_run: bool, id: Option<u64>,
+    detected: Option<u64>, job: Option<u64>) -> (ok: bool)
+    ensures ok == (same_repository && same_run && id.is_some() && id.unwrap() > 0
+        && detected.is_some() && job.is_some() && 0 < detected.unwrap() <= job.unwrap()),
+{
+    match (id, detected, job) {
+        (Some(n), Some(d), Some(j)) => same_repository && same_run && n > 0 && d > 0 && d <= j,
+        _ => false,
+    }
+}
+
+pub struct PushRange<'a> {
+    pub event: Option<&'a str>,
+    pub source: Option<&'a str>,
+    pub initial: Option<bool>,
+    pub base: Option<&'a str>,
+    pub candidate: Option<&'a str>,
+    pub head: Option<&'a str>,
+}
+
+pub open spec fn fixed_push(r: PushRange, base: &str, candidate: &str) -> bool {
+    same_field(r.event, "push") && same_field(r.source, "push-before-after")
+        && r.initial == Some(false) && same_field(r.base, base)
+        && same_field(r.candidate, candidate) && same_field(r.head, candidate)
+}
+
+pub fn matches_push(r: PushRange, base: &str, candidate: &str) -> (ok: bool)
+    ensures ok == fixed_push(r, base, candidate),
+{
+    context_field_matches(r.event, "push") && context_field_matches(r.source, "push-before-after")
+        && r.initial == Some(false) && context_field_matches(r.base, base)
+        && context_field_matches(r.candidate, candidate) && context_field_matches(r.head, candidate)
+}
+
+pub struct PushInputs<'a> {
+    pub operation: Option<&'a str>,
+    pub kind: Option<&'a str>,
+    pub dev_tip: Option<&'a str>,
+    pub report_schema: Option<&'a str>,
+    pub detector_schema: Option<&'a str>,
+    pub digest: Option<&'a str>,
+    pub report: PushRange<'a>,
+    pub detection: PushRange<'a>,
+}
+
+pub struct PushEvent<'a> {
+    pub branch: Option<&'a str>,
+    pub repository: Option<&'a str>,
+    pub before: Option<&'a str>,
+    pub after: Option<&'a str>,
+    pub created: Option<bool>,
+    pub deleted: Option<bool>,
+}
+
+pub fn push_bound(i: PushInputs, e: PushEvent, digest: &str, branch: &str,
+    repository: &str, base: &str, candidate: &str) -> (ok: bool)
+    ensures ok == (same_field(i.operation, "validate.delta") && same_field(i.kind, "push")
+        && same_field(i.dev_tip, base) && same_field(i.report_schema, "chrono-ci-inputs/v1")
+        && same_field(i.detector_schema, "chrono-ci-detection/v2") && same_field(i.digest, digest)
+        && fixed_push(i.report, base, candidate) && fixed_push(i.detection, base, candidate)
+        && same_field(e.branch, branch) && same_field(e.repository, repository)
+        && same_field(e.before, base) && same_field(e.after, candidate)
+        && e.created == Some(false) && e.deleted == Some(false)),
+{
+    context_field_matches(i.operation, "validate.delta") && context_field_matches(i.kind, "push")
+        && context_field_matches(i.dev_tip, base)
+        && context_field_matches(i.report_schema, "chrono-ci-inputs/v1")
+        && context_field_matches(i.detector_schema, "chrono-ci-detection/v2")
+        && context_field_matches(i.digest, digest)
+        && matches_push(i.report, base, candidate) && matches_push(i.detection, base, candidate)
+        && context_field_matches(e.branch, branch) && context_field_matches(e.repository, repository)
+        && context_field_matches(e.before, base) && context_field_matches(e.after, candidate)
+        && e.created == Some(false) && e.deleted == Some(false)
+}
+
 pub fn observation_exit(failure: ObservationFailure) -> (code: u8)
     ensures code == if failure is Stale { 1u8 } else { 2u8 },
 {
@@ -138,6 +220,12 @@ pub fn age_within_limit(age_ns: u64, max_age_ns: u64) -> (allowed: bool)
     ensures allowed == age_limit(age_ns, max_age_ns),
 {
     age_ns <= max_age_ns
+}
+
+pub fn assess_age(age_ns: u64, max_age_ns: u64) -> (decision: Result<(), ObservationFailure>)
+    ensures decision == if age_ns <= max_age_ns { Ok(()) } else { Err(ObservationFailure::Stale) },
+{
+    if age_within_limit(age_ns, max_age_ns) { Ok(()) } else { Err(ObservationFailure::Stale) }
 }
 
 /// RFC 3339 parsing supplies the offset in seconds and absolute timestamps.

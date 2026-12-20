@@ -97,9 +97,11 @@ impl NativeRound {
     pub(crate) fn from_producer(branch: &Value, ctx: &Value) -> Result<Self, String> {
         let published = branch["source"] == "github-branch-publication";
         let push = branch.get("head_publication");
-        if push != ctx["github_branch_publication"].get("head_publication")
-            || (push.is_some() && !published)
-        {
+        if !verified_branch::producer_consistent(
+            published,
+            push.is_some(),
+            push == ctx["github_branch_publication"].get("head_publication"),
+        ) {
             return Err("producer head publication differs".into());
         }
         Ok(Self {
@@ -164,12 +166,10 @@ fn age_at(
     } else {
         threshold_ns as u64
     };
-    if !verified_branch::age_within_limit(age_ns, max_age_ns) {
-        return Err(AgeFailure {
-            reason: ObservationFailure::Stale,
-            message: format!("E_BRANCH_STALE: age_ns={}", age_ns),
-        });
-    }
+    verified_branch::assess_age(age_ns, max_age_ns).map_err(|reason| AgeFailure {
+        reason,
+        message: format!("E_BRANCH_STALE: age_ns={}", age_ns),
+    })?;
     Ok(age)
 }
 /// Bind a target push to the current check's retained GitHub event and CI report.
@@ -185,29 +185,41 @@ pub fn native_push_target<'a>(
     let base = text(ctx, "base")?;
     let candidate = text(ctx, "candidate")?;
     let repository = text(detection, "repository")?;
-    let matches_range = |value: &Value| {
-        value["event"] == "push"
-            && value["source"] == "push-before-after"
-            && value["initial"] == false
-            && value["base"] == base
-            && value["candidate"] == candidate
-            && value["event_head"] == candidate
+    let range: fn(&Value) -> verified_branch::PushRange<'_> = |value| verified_branch::PushRange {
+        event: value["event"].as_str(),
+        source: value["source"].as_str(),
+        initial: value["initial"].as_bool(),
+        base: value["base"].as_str(),
+        candidate: value["candidate"].as_str(),
+        head: value["event_head"].as_str(),
     };
-    if ctx["operation"] != "validate.delta"
-        || ctx["run_kind"] != "push"
-        || ctx["dev_tip"] != base
-        || report["schema"] != "chrono-ci-inputs/v1"
-        || detection["schema"] != "chrono-ci-detection/v2"
-        || !matches_range(report)
-        || !matches_range(detection)
-        || report["full_context"]["semantic_digest"] != digest
-        || payload["ref"] != format!("refs/heads/{target}")
-        || payload["repository"]["full_name"] != repository
-        || payload["before"] != base
-        || payload["after"] != candidate
-        || payload["created"] != false
-        || payload["deleted"] != false
-    {
+    let inputs = verified_branch::PushInputs {
+        operation: ctx["operation"].as_str(),
+        kind: ctx["run_kind"].as_str(),
+        dev_tip: ctx["dev_tip"].as_str(),
+        report_schema: report["schema"].as_str(),
+        detector_schema: detection["schema"].as_str(),
+        digest: report["full_context"]["semantic_digest"].as_str(),
+        report: range(report),
+        detection: range(detection),
+    };
+    let event = verified_branch::PushEvent {
+        branch: payload["ref"].as_str(),
+        repository: payload["repository"]["full_name"].as_str(),
+        before: payload["before"].as_str(),
+        after: payload["after"].as_str(),
+        created: payload["created"].as_bool(),
+        deleted: payload["deleted"].as_bool(),
+    };
+    if !verified_branch::push_bound(
+        inputs,
+        event,
+        digest,
+        &format!("refs/heads/{target}"),
+        repository,
+        base,
+        candidate,
+    ) {
         return Err("E_BRANCH_CONTEXT: native push differs from its fixed range or context".into());
     }
     Ok(target)
@@ -333,11 +345,13 @@ pub fn published_round(
 
 #[cfg(not(verus_keep_ghost))]
 fn same_native_run(run: &Value, detection: &Value) -> bool {
-    run["repository"] == detection["repository"]
-        && run["run_id"] == detection["run_id"]
-        && detection["run_id"].as_u64().is_some_and(|id| id > 0)
-        && matches!((detection["run_attempt"].as_u64(),run["run_attempt"].as_u64()),
-                    (Some(detector),Some(job)) if detector > 0 && detector <= job)
+    verified_branch::native_run_matches(
+        run["repository"] == detection["repository"],
+        run["run_id"] == detection["run_id"],
+        detection["run_id"].as_u64(),
+        detection["run_attempt"].as_u64(),
+        run["run_attempt"].as_u64(),
+    )
 }
 
 #[cfg(not(verus_keep_ghost))]
