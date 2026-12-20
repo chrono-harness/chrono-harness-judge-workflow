@@ -19,6 +19,31 @@ mod installed;
 use policy::evidence::{InputIdentity, input_identity};
 
 verus! {
+#[cfg(verus_keep_ghost)]
+fn unresolved_programs_and_failed_queries() {
+    use policy::query::{Program, Transport, select_program, transport};
+    use policy::installed::{executable_entry, resolved_path};
+    let registered = select_program(Some(1u8), Some(2u8));
+    let bound = select_program(None, Some(2u8));
+    let fallback = select_program::<u8>(None, None);
+    assert(registered == Program::Tool(1u8));
+    assert(bound == Program::Judge(2u8));
+    assert(fallback == Program::<u8>::Default);
+    let failed = transport(false, Err(3u8));
+    let write = transport(true, Err(3u8));
+    let ok = transport::<u8>(true, Ok(()));
+    assert(failed == Transport::<u8>::Runner);
+    assert(write == Transport::Write(3u8));
+    assert(ok == Transport::<u8>::Reply);
+    expect(!executable_entry(false, Some(0)));
+    expect(!executable_entry(true, None));
+    expect(!executable_entry(true, Some(-1)));
+    expect(executable_entry(true, Some(0)));
+    expect(!resolved_path(None));
+    expect(!resolved_path(Some(false)));
+    expect(resolved_path(Some(true)));
+}
+
 fn expect(condition: bool) requires condition {
     if !condition { panic!(); }
 }
