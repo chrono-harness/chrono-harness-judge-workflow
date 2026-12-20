@@ -56,6 +56,22 @@ fn version_reports_a_broken_stdout_pipe() {
 
 verus! {
 #[cfg(verus_keep_ghost)]
+fn failed_finish_overrides_the_verdict_and_push_uses_no_new_clock() {
+    use policy::workflow::{finish_result, refresh_clock, global_selection};
+    let both = finish_result(Err(8u8), Err::<u8, u8>(5u8));
+    let failed = finish_result(Ok(()), Err::<u8, u8>(5u8));
+    let passed = finish_result(Ok::<(), u8>(()), Ok(7u8));
+    assert(both == Err(8u8) && failed == Err(5u8) && passed == Ok(7u8));
+    let push = refresh_clock(true, true);
+    let absent = refresh_clock(false, false);
+    let local = refresh_clock(false, true);
+    assert(!push && !absent && local);
+    let observed = global_selection(Some(&1u8), &2u8);
+    let fallback = global_selection(None, &2u8);
+    assert(*observed == 1 && *fallback == 2);
+}
+
+#[cfg(verus_keep_ghost)]
 fn usage_language_examples() {
     proof {
         reveal_strlit("en");

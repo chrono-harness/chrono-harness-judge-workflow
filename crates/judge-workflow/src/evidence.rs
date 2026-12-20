@@ -156,6 +156,7 @@ pub fn execution(
     execution_inner(req, registry, plan, evidence, false)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary a7f7d466c0de5b3d5c6bfc586770ae284b3689f4bb7d27462e3dfa5da61a65a5 Read operation receipts, set cardinalities and collected reports for admit_receipt_reply, admit_collected, admit_unit_coverage, admit_execution and execution_record.
 fn execution_inner(
     req: &Request,
     registry: &Registry,
@@ -347,6 +348,7 @@ pub fn inputs(
     Ok(e)
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary fcd9e2842969219531870c0902b26c7743d2eabbde51f3314b3402aad897128a Project route context and JSON executable facts through complete_predecessors, executable_matches, declaration and admit_method.
 pub fn binding(
     req: &Request,
     r: &Registry,

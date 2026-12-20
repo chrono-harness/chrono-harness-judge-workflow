@@ -247,6 +247,7 @@ pub struct NativeRound {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 13a02a1d9b4c11ee67e8938e24918ed8aec51796937073d1b1dd1e7284502d1c Extract bound GitHub report, origin, and parent fields for detection_bound, required_field_matches, publication_target, pull_matches, head_clock_allowed and ordered_admission.
 pub fn published_round(
     ctx: &Value,
     digest: &str,
@@ -261,19 +262,27 @@ pub fn published_round(
     let observation = &detection["worktree_observation"];
     let origin = &observation["origin"];
     let invalid = "E_BRANCH_CONTEXT: published branch differs from the bound native run";
-    if report["schema"] != "chrono-ci-inputs/v1"
-        || report["initial"] != false
-        || detection["schema"] != "chrono-ci-detection/v2"
-        || detection["initial"] != false
-        || report["full_context"]["semantic_digest"] != digest
-        || report["base"] != ctx["base"]
-        || report["candidate"] != ctx["candidate"]
-        || ["event", "source", "base", "candidate", "event_head"]
-            .iter()
-            .any(|k| report[k].as_str().is_none_or(str::is_empty) || report[k] != detection[k])
-        || detection["repository"].as_str().is_none_or(str::is_empty)
-        || detection["repository"] != publication["target_repository"]
-        || payload["repository"]["full_name"] != detection["repository"]
+    if !verified_branch::detection_bound(
+        report["schema"].as_str(),
+        detection["schema"].as_str(),
+        report["initial"].as_bool(),
+        detection["initial"].as_bool(),
+        report["full_context"]["semantic_digest"] == digest,
+        report["base"] == ctx["base"],
+        report["candidate"] == ctx["candidate"],
+    ) || ["event", "source", "base", "candidate", "event_head"]
+        .iter()
+        .any(|k| {
+            !verified_branch::required_field_matches(report[k].as_str(), detection[k].as_str())
+        })
+        || !verified_branch::required_field_matches(
+            detection["repository"].as_str(),
+            publication["target_repository"].as_str(),
+        )
+        || !verified_branch::required_field_matches(
+            detection["repository"].as_str(),
+            payload["repository"]["full_name"].as_str(),
+        )
         || !same_native_run(run, detection)
     {
         return Err(
@@ -288,19 +297,20 @@ pub fn published_round(
         || ctx["run_kind"] != "integration"
         || ["branch_ref", "fork_point", "branch_started_at", "run_kind"]
             .iter()
-            .any(|k| origin[k].as_str().is_none_or(str::is_empty) || origin[k] != ctx[k])
+            .any(|k| !verified_branch::required_field_matches(origin[k].as_str(), ctx[k].as_str()))
         || publication["source_ref"] != ctx["branch_ref"]
         || publication["target_ref"] != target
-        || (publication["source_ref"] == target
-            && publication["repository"] == publication["target_repository"])
+        || !verified_branch::publication_target(
+            publication["source_ref"] == target,
+            publication["repository"] == publication["target_repository"],
+            publication["publication_activity"].as_u64(),
+            publication["target_activity"].as_u64(),
+        )
         || publication["published_at"] != ctx["branch_started_at"]
         || publication["first_remote_commit"] != origin["source_head"]
         || ["repository", "first_remote_commit", "target_commit"]
             .iter()
             .any(|k| publication[k].as_str().is_none_or(str::is_empty))
-        || ["publication_activity", "target_activity"]
-            .iter()
-            .any(|k| publication[k].as_u64().is_none_or(|id| id == 0))
     {
         return Err(
             "E_BRANCH_CONTEXT: detector's publication differs from its original branch and target"
@@ -315,18 +325,19 @@ pub fn published_round(
     let [base, head] = parents else {
         return Err(invalid.into());
     };
-    if report["event"] != "pull_request"
-        || report["source"] != "pr-workflow-merge-tree"
-        || pr["number"].as_u64().is_none_or(|id| id == 0)
-        || pr["head"]["ref"] != ctx["branch_ref"]
-        || pr["head"]["repo"]["full_name"] != publication["repository"]
-        || pr["base"]["ref"] != target
-        || pr["base"]["repo"]["full_name"] != publication["target_repository"]
-        || pr["head"]["sha"] != *head
-        || report["event_head"] != *head
-        || report["base"] != *base
-        || !observation["pull_admission"].is_null()
-    {
+    if !verified_branch::pull_matches(verified_branch::PullFacts {
+        event: report["event"] == "pull_request",
+        source: report["source"] == "pr-workflow-merge-tree",
+        number: pr["number"].as_u64(),
+        head_ref: pr["head"]["ref"] == ctx["branch_ref"],
+        head_repo: pr["head"]["repo"]["full_name"] == publication["repository"],
+        base_ref: pr["base"]["ref"] == target,
+        base_repo: pr["base"]["repo"]["full_name"] == publication["target_repository"],
+        event_head: pr["head"]["sha"] == *head,
+        report_head: report["event_head"] == *head,
+        first_parent: report["base"] == *base,
+        no_override: observation["pull_admission"].is_null(),
+    }) {
         return Err(invalid.into());
     }
     // The original branch remains the ancestry anchor. Only the detector's
@@ -335,20 +346,20 @@ pub fn published_round(
         return Ok(round);
     };
     let time = moment(push, "published_at")?;
-    if publication["repository"] != publication["target_repository"]
-        || publication["target_commit"] != ctx["base"]
-        || ctx["fork_point"] != ctx["base"]
-        || push["head"] != *head
-        || push["head"] == publication["first_remote_commit"]
-        || push["activity"].as_u64().is_none_or(|id| id == 0)
-        || push["activity"] == publication["publication_activity"]
-        || push["activity"] == publication["target_activity"]
-        || !verified_branch::ordered_admission(
-            moment(ctx, "branch_started_at")?.unix_timestamp_nanos(),
-            time.unix_timestamp_nanos(),
-            moment(ctx, "observed_at")?.unix_timestamp_nanos(),
-        )
-    {
+    if !verified_branch::head_clock_allowed(
+        publication["repository"] == publication["target_repository"],
+        publication["target_commit"] == ctx["base"],
+        ctx["fork_point"] == ctx["base"],
+        push["head"] == *head,
+        push["head"] == publication["first_remote_commit"],
+        push["activity"].as_u64(),
+        publication["publication_activity"].as_u64(),
+        publication["target_activity"].as_u64(),
+    ) || !verified_branch::ordered_admission(
+        moment(ctx, "branch_started_at")?.unix_timestamp_nanos(),
+        time.unix_timestamp_nanos(),
+        moment(ctx, "observed_at")?.unix_timestamp_nanos(),
+    ) {
         return Err("E_BRANCH_CONTEXT: head publication differs from the fixed PR range".into());
     }
     round.head_time = Some(time);
@@ -436,6 +447,7 @@ pub fn branch(root: &Path, candidate: &str, ctx: &Value, w: &Value) -> Result<Va
     result
 }
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary b494e0b1d26ae92264e5acdc26ea3a756bf087761d4415f7432dacb5743325de Query Git endpoints and normalize JSON limits for integration_source, native age and commit_count_within_limit.
 pub(crate) fn with_reader(
     reader: &facts::Reader,
     candidate: &str,
@@ -459,12 +471,8 @@ pub(crate) fn with_reader(
         .map_err(|e| format!("E_BRANCH_CONTEXT: invalid Git branch name: {e}"))?;
     let feature_prefix = text(w, "feature_prefix")?;
     let integration_prefix = text(w, "integration_prefix")?;
-    let feature_matches = source
-        .strip_prefix(feature_prefix)
-        .is_some_and(|tail| !tail.is_empty());
-    let integration_matches = source
-        .strip_prefix(integration_prefix)
-        .is_some_and(|tail| !tail.is_empty());
+    let feature_matches = required_text(source.strip_prefix(feature_prefix)).is_some();
+    let integration_matches = required_text(source.strip_prefix(integration_prefix)).is_some();
     let kind = verified_branch::integration_source(
         feature_matches,
         integration_matches,

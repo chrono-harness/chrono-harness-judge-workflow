@@ -11,6 +11,17 @@ use vstd::vpanic as panic;
 
 verus! {
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn fork_names_may_match_but_only_a_distinct_same_repository_event_refreshes_time() {
+    use policy::{publication_target, head_clock_allowed};
+    if !publication_target(true, false, Some(1), Some(2)) { panic!(); }
+    if publication_target(true, true, Some(1), Some(2)) { panic!(); }
+    if publication_target(false, true, Some(0), Some(2)) { panic!(); }
+    if !head_clock_allowed(true, true, true, true, false, Some(3), Some(2), Some(1)) { panic!(); }
+    if head_clock_allowed(false, true, true, true, false, Some(3), Some(2), Some(1)) { panic!(); }
+    if head_clock_allowed(true, true, true, true, false, Some(1), Some(2), Some(1)) { panic!(); }
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn original_event_and_ci_source_determine_the_evidence_needed() {
     use policy::{RoundSource, round_source};
     if !matches!(round_source(false, None, None, false), RoundSource::Local) { panic!(); }
