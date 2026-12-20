@@ -17,6 +17,21 @@ pub fn admit_replay(requested: bool, confirmed: Option<bool>) -> (admitted: bool
     !requested || confirmed == Some(true)
 }
 
+pub enum ViewResult<T> { Accepted, Reported(T), MissingReplay }
+
+pub fn view_result<T>(error: Option<T>, replay: bool, confirmed: Option<bool>)
+    -> (result: ViewResult<T>)
+    ensures result == match error {
+        Some(e) => ViewResult::Reported(e),
+        None => if replay && confirmed != Some(true) {
+            ViewResult::MissingReplay
+        } else { ViewResult::Accepted },
+    },
+{
+    if let Some(e) = error { return ViewResult::Reported(e); }
+    if admit_replay(replay, confirmed) { ViewResult::Accepted } else { ViewResult::MissingReplay }
+}
+
 pub fn splice_position(position: usize, final_local_count: usize) -> (valid: bool)
     ensures valid == (position <= final_local_count),
 {
@@ -77,6 +92,7 @@ pub struct QueryFacts(Vec<(usize, Vec<Value>)>);
 
 #[cfg(not(verus_keep_ghost))]
 impl QueryFacts {
+    // verus-boundary c09cc27e040656691be3fd81dd749fe0c47b597734a10e94cadd0ce21f6c40f2 Read and decompose the runner JSON process arrays for registration_processes and retain the resulting splice.
     fn record(&mut self, reader: &facts::Reader, mut extra: Value) -> Result<(), String> {
         let mut original = reader.observation()?;
         let header = original
@@ -112,6 +128,7 @@ impl QueryFacts {
         Ok(())
     }
 
+    // verus-boundary fbcb7ab5c9161c8abf3b856cafbb098c735f957c4b4b9ea548ed5d1114b92273 Splice recorded external observations in reverse order into the runner array at checked splice_position offsets.
     pub fn finish(self, reader: &facts::Reader) -> Result<Value, String> {
         let mut observed = reader.observation()?;
         let processes = observed["processes"]
@@ -128,6 +145,7 @@ impl QueryFacts {
         Ok(observed)
     }
 
+    // verus-boundary 39c7ba46797cc9dfc7824c696c5e332ae1317c8bcb5ffdc38f64361097b19ebe Fetch the endpoint snapshots, decode workflow-views-v1 and return the reply selected by reply_matches and view_result.
     pub fn read(
         &mut self,
         req: &Request,
@@ -168,15 +186,13 @@ impl QueryFacts {
                 self.record(reader, extra)?;
             }
         }
-        if let Some(error) = output.get("error") {
-            return Err(error
+        match view_result(output.get("error"), replay, output["replayed"].as_bool()) {
+            ViewResult::Reported(error) => Err(error
                 .as_str()
                 .ok_or("invalid registration workflow error")?
-                .to_owned());
+                .to_owned()),
+            ViewResult::MissingReplay => Err("missing replayed registration view".into()),
+            ViewResult::Accepted => Ok(output),
         }
-        if !admit_replay(replay, output["replayed"].as_bool()) {
-            return Err("missing replayed registration view".into());
-        }
-        Ok(output)
     }
 }
