@@ -83,6 +83,7 @@ struct Reply {
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary 0fb89ea4f24a6454f2f877341849f02956a5aa26c86f8699b95fcc7d46502022 Invoke read-results-v1 and deserialize its original JSON receipt into ProjectEvidence.
 pub fn read(req: &Request, registry: &Registry, raw: &Value) -> Result<ProjectEvidence, String> {
     let output = invoke(req, registry, "projects", "read-results-v1", raw)?;
     let reply: Reply = serde_json::from_slice(&output).map_err(|e| e.to_string())?;
@@ -95,6 +96,7 @@ pub fn read(req: &Request, registry: &Registry, raw: &Value) -> Result<ProjectEv
 }
 
 #[cfg(not(verus_keep_ghost))]
+// verus-boundary ba160c68a39bb2afeb73592046d2e87dd2358e765c65ff399e5b3d36bab570c0 Encode the collection request and check the response bytes with collection_acknowledged.
 pub fn check_collection(
     req: &Request,
     registry: &Registry,
