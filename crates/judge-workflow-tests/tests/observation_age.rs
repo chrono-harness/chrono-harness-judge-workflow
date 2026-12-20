@@ -11,6 +11,25 @@ use vstd::vpanic as panic;
 
 verus! {
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn detection_can_precede_but_never_follow_the_current_attempt() {
+    if !policy::native_run_matches(true, true, Some(42), Some(1), Some(2)) { panic!(); }
+    if !policy::native_run_matches(true, true, Some(42), Some(2), Some(2)) { panic!(); }
+    if policy::native_run_matches(true, true, Some(42), Some(3), Some(2)) { panic!(); }
+    if policy::native_run_matches(true, true, Some(42), Some(0), Some(1)) { panic!(); }
+    if policy::native_run_matches(true, true, Some(0), Some(1), Some(1)) { panic!(); }
+    if policy::native_run_matches(true, false, Some(42), Some(1), Some(1)) { panic!(); }
+    if policy::native_run_matches(false, true, Some(42), Some(1), Some(1)) { panic!(); }
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn only_a_consistent_publication_supplies_a_head_timestamp() {
+    if !policy::producer_consistent(false, false, true) { panic!(); }
+    if !policy::producer_consistent(true, true, true) { panic!(); }
+    if policy::producer_consistent(false, true, true) { panic!(); }
+    if policy::producer_consistent(true, true, false) { panic!(); }
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn admission_observation_is_between_birth_and_landing() {
     if !policy::ordered_admission(1,1,3) || !policy::ordered_admission(1,3,3) { panic!(); }
     if policy::ordered_admission(1,0,3) || policy::ordered_admission(1,4,3) { panic!(); }
@@ -263,6 +282,9 @@ fn published_branch_is_bound_to_the_pull_merge() {
     );
     for (path, other) in [
         ("/detection/repository", json!("other/repo")),
+        ("/native_run/repository", json!("unrelated/repo")),
+        ("/native_run/run_attempt", Value::Null),
+        ("/detection/run_attempt", json!(0)),
         ("/detection/run_attempt", json!(3)),
         ("/detection/run_id", json!(9)),
         ("/detection/candidate", json!("other")),
