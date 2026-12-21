@@ -31,6 +31,37 @@ pub enum GlobalMode {
     Ordinary,
 }
 
+/// A certificate is required only on the two explicit certificate paths.
+/// Keep the payload and any failure of the selected operation intact.
+pub fn global_verdict<T, E, P, C>(mode: GlobalMode, binding: T, produce: P, consume: C)
+    -> (out: Result<(&'static str, Option<T>), E>)
+    where P: FnOnce(T) -> Result<T, E>, C: FnOnce(T) -> Result<T, E>,
+    requires
+        mode is Integration ==> produce.requires((binding,)),
+        mode is Delivery ==> consume.requires((binding,)),
+    ensures match mode {
+        GlobalMode::Integration => match out {
+            Ok((name, Some(v))) => name@ == "integration_run"@ && produce.ensures((binding,),Ok(v)),
+            Err(e) => produce.ensures((binding,),Err(e)),
+            _ => false,
+        },
+        GlobalMode::Delivery => match out {
+            Ok((name, Some(v))) => name@ == "delivery"@ && consume.ensures((binding,),Ok(v)),
+            Err(e) => consume.ensures((binding,),Err(e)),
+            _ => false,
+        },
+        GlobalMode::Push => out == Ok::<_,E>(("push_delta",None)),
+        GlobalMode::Ordinary => out == Ok::<_,E>(("ordinary_delta",None)),
+    },
+{
+    match mode {
+        GlobalMode::Integration => Ok(("integration_run",Some(produce(binding)?))),
+        GlobalMode::Delivery => Ok(("delivery",Some(consume(binding)?))),
+        GlobalMode::Push => Ok(("push_delta",None)),
+        GlobalMode::Ordinary => Ok(("ordinary_delta",None)),
+    }
+}
+
 #[cfg(not(verus_keep_ghost))]
 use crate::RunKind;
 #[cfg(verus_keep_ghost)]

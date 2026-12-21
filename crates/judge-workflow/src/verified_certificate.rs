@@ -12,6 +12,49 @@ pub mod producer;
 
 verus! {
 
+/// Compare the global plan before replaying the two registration endpoints.
+/// Only a confirmed replay permits the retained Projects query.
+pub fn replay_collection<T, R, C>(same_plan: bool, replay: R, collect: C)
+    -> (out: Result<(), String>)
+    where R: FnOnce(bool) -> Result<T, String>, C: FnOnce() -> Result<(), String>,
+    requires same_plan ==> replay.requires((true,)), same_plan ==> collect.requires(()),
+    ensures if !same_plan {
+        out matches Err(e) && e@ == "collected global declaration plan differs"@
+    } else {
+        exists|reply: Result<T,String>| #[trigger] replay.ensures((true,),reply)
+            && match reply {
+                Err(e) => out == Err::<(), String>(e),
+                Ok(_) => collect.ensures((),out),
+            }
+    },
+{
+    if !same_plan { return Err("collected global declaration plan differs".to_string()); }
+    replay(true)?;
+    collect()
+}
+
+/// Return only the bytes passed to a successful write. A preparation
+/// failure takes precedence over serialization and filesystem errors.
+pub fn publish<E, S, W>(ready: Result<(), E>, encode: S, write: W)
+    -> (out: Result<Vec<u8>, E>)
+    where S: FnOnce() -> Result<Vec<u8>, E>, W: FnOnce(&Vec<u8>) -> Result<(), E>,
+    requires ready.is_ok() ==> encode.requires(()),
+        forall|bytes: &Vec<u8>| write.requires((bytes,)),
+    ensures match ready {
+        Err(e) => out == Err::<Vec<u8>,E>(e),
+        Ok(()) => match out {
+            Ok(bytes) => encode.ensures((),Ok(bytes)) && write.ensures((&bytes,), Ok(())),
+            Err(e) => encode.ensures((),Err(e)) || exists|bytes: Vec<u8>|
+                #[trigger] encode.ensures((),Ok(bytes)) && write.ensures((&bytes,),Err(e)),
+        },
+    },
+{
+    ready?;
+    let bytes = encode()?;
+    write(&bytes)?;
+    Ok(bytes)
+}
+
 pub enum Encoding { Plain, Scoped, Unsupported }
 
 pub fn report_encoding(present: bool, format: Option<&str>) -> (encoding: Encoding)

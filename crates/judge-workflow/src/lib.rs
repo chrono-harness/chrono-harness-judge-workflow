@@ -97,7 +97,7 @@ mod verified_transition;
 #[cfg(not(verus_keep_ghost))]
 use crate::routes::Execution;
 #[cfg(not(verus_keep_ghost))]
-use crate::verified_execution::{GlobalMode, VerdictMode};
+use crate::verified_execution::VerdictMode;
 #[cfg(not(verus_keep_ghost))]
 pub use branch::{
     BranchHistoryOrigin, branch, check_observation_age, current_observation_age, history_distance,
@@ -172,7 +172,7 @@ pub fn evaluate_original(
     .map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 48f8765ff056cb41d4c479c8aeb4c9dc9b84755503fd72429845b2d328c1bd0c Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode and global_selection.
+// verus-boundary 17572b5d9120d6adc621493f5a30917d984de83c06ab197a0b0e57f5f9a455f6 Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode, global_selection and global_verdict.
 fn evaluate(
     req: &Request,
     reader: &facts::Reader,
@@ -272,13 +272,11 @@ fn evaluate(
         evidence::output(req, "costs")?,
     )?;
     certificate::validate_bind(&b)?;
-    let (mode, integration) = match mode {
-        GlobalMode::Integration => (
-            "integration_run",
-            certificate::produce(req, &b, &ctx, binding, &plan, &results, effective)?,
-        ),
-        GlobalMode::Delivery => (
-            "delivery",
+    let (mode, integration) = verified_execution::global_verdict(
+        mode,
+        binding,
+        |binding| certificate::produce(req, &b, &ctx, binding, &plan, &results, effective),
+        |binding| {
             certificate::consume(
                 queries,
                 reader,
@@ -287,11 +285,9 @@ fn evaluate(
                 &ctx,
                 &binding,
                 (!observation.is_null()).then_some(observation),
-            )?,
-        ),
-        GlobalMode::Push => ("push_delta", Value::Null),
-        GlobalMode::Ordinary => ("ordinary_delta", Value::Null),
-    };
+            )
+        },
+    )?;
     Ok(
         value!({"schema":"chrono-workflow-verdict/v1","mode":mode,"branch":state,"integration_required":required,"integration":integration,"transitions":transitions,"input_completeness_proven":false}),
     )
