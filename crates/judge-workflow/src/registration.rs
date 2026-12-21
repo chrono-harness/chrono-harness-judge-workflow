@@ -32,6 +32,46 @@ pub fn view_result<T>(error: Option<T>, replay: bool, confirmed: Option<bool>)
     if admit_replay(replay, confirmed) { ViewResult::Accepted } else { ViewResult::MissingReplay }
 }
 
+pub open spec fn view_outcome(error: Option<Option<&str>>, replay: bool, confirmed: Option<bool>,
+    out: Result<(),String>) -> bool {
+    match error {
+        Some(Some(s)) => out matches Err(e) && e@ == s@,
+        Some(None) => out matches Err(e) && e@ == "invalid registration workflow error"@,
+        None => if replay && confirmed != Some(true) {
+            out matches Err(e) && e@ == "missing replayed registration view"@
+        } else { out.is_ok() },
+    }
+}
+
+/// An unbound reply must not contribute observations. For a bound reply
+/// preserve its facts even if Registration subsequently reports an error.
+pub fn admit_view<T,F>(expected: &str, actual: Option<&str>, same_commits: bool,
+    facts: Option<T>, record: F, error: Option<Option<&str>>, replay: bool, confirmed: Option<bool>)
+    -> (out: Result<(),String>)
+    where F: FnOnce(T) -> Result<(),String>,
+    requires forall|t:T| facts == Some(t) && same_commits && (actual matches Some(s) && s@ == expected@)
+        ==> #[trigger] record.requires((t,)),
+    ensures if same_commits && (actual matches Some(s) && s@ == expected@) {
+        match facts {
+            Some(t) => exists|r:Result<(),String>| #[trigger] record.ensures((t,),r)
+                && match r { Err(e) => out == Err::<(),String>(e),
+                    Ok(()) => view_outcome(error,replay,confirmed,out) },
+            None => view_outcome(error,replay,confirmed,out),
+        }
+    } else { out matches Err(e) && e@ == "E_PROTOCOL: registration workflow query identity"@ },
+{
+    if !reply_matches(expected,actual,same_commits) {
+        return Err("E_PROTOCOL: registration workflow query identity".to_string());
+    }
+    if let Some(t) = facts { record(t)?; }
+    match view_result(error,replay,confirmed) {
+        ViewResult::Reported(Some(s)) => Err(s.to_string()),
+        ViewResult::Reported(None) => Err("invalid registration workflow error".to_string()),
+        ViewResult::MissingReplay => Err("missing replayed registration view".to_string()),
+        ViewResult::Accepted => Ok(()),
+    }
+}
+
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -87,57 +127,35 @@ pub struct QueryFacts(Vec<(usize, Vec<Value>)>);
 
 #[cfg(not(verus_keep_ghost))]
 impl QueryFacts {
-    // verus-boundary c09cc27e040656691be3fd81dd749fe0c47b597734a10e94cadd0ce21f6c40f2 Read and decompose the runner JSON process arrays for registration_processes and retain the resulting splice.
+    // verus-boundary a3ecc5a63d4d08c521d32b2b0fa37a9b492a19e14b35793823b14dc57ce1c896 Adapt JSON object and array presence, ownership and header equality for store_processes.
     fn record(&mut self, reader: &facts::Reader, mut extra: Value) -> Result<(), String> {
         let mut original = reader.observation()?;
-        let header = original
-            .as_object_mut()
-            .ok_or("E_GIT_FACTS: unbound workflow reader")?;
-        let other = extra
-            .as_object_mut()
-            .ok_or("E_GIT_FACTS: unbound registration reader")?;
-        let local_count = match header.remove("processes") {
-            Some(Value::Array(records)) => Some(records.len()),
-            _ => None,
-        };
-        let external = match other.remove("processes") {
-            Some(Value::Array(records)) => Some(records),
-            _ => None,
-        };
-        use crate::verified_evidence::{GitFactBindingError, registration_processes};
-        let binding =
-            registration_processes(local_count, external, header == other).map_err(|error| {
-                match error {
-                    GitFactBindingError::LocalProcesses => {
-                        "E_GIT_FACTS: invalid workflow processes"
-                    }
-                    GitFactBindingError::RegistrationProcesses => {
-                        "E_GIT_FACTS: invalid registration processes"
-                    }
-                    GitFactBindingError::DifferentBinding => {
-                        "E_GIT_FACTS: workflow and registration bindings differ"
-                    }
-                }
-            })?;
-        self.0.push(binding);
-        Ok(())
+        let local = original.as_object_mut().map(|header| {
+            header
+                .remove("processes")
+                .and_then(|rows| rows.as_array().map(Vec::len))
+        });
+        let remote = extra.as_object_mut().map(|header| {
+            header.remove("processes").and_then(|rows| match rows {
+                Value::Array(records) => Some(records),
+                _ => None,
+            })
+        });
+        crate::verified_evidence::store_processes(&mut self.0, local, remote, original == extra)
+            .map_err(String::from)
     }
 
-    // verus-boundary 3111b0a3a1046954d7d7b48a3ff31cf9b211034f3410d88ffff9e87604ab8716 Insert batches returned by next_splice into the JSON process array using its original local count.
-    pub fn finish(mut self, reader: &facts::Reader) -> Result<Value, String> {
-        use crate::verified_evidence::next_splice;
+    // verus-boundary 298df98659c5e803dfe5f1f1f7b21c63f51a82b0690aeecdf9f26d320664871b Fetch the final JSON observation and borrow its process array for merge_history.
+    pub fn finish(self, reader: &facts::Reader) -> Result<Value, String> {
         let mut observed = reader.observation()?;
         let processes = observed["processes"]
             .as_array_mut()
             .ok_or("E_GIT_FACTS: invalid workflow processes")?;
-        let local_count = processes.len();
-        while let Some((position, records)) = next_splice(&mut self.0, local_count)? {
-            processes.splice(position..position, records);
-        }
+        crate::verified_evidence::merge_history(processes, self.0)?;
         Ok(observed)
     }
 
-    // verus-boundary 39c7ba46797cc9dfc7824c696c5e332ae1317c8bcb5ffdc38f64361097b19ebe Fetch the endpoint snapshots, decode workflow-views-v1 and return the reply selected by reply_matches and view_result.
+    // verus-boundary 5ee15ac5aa48a5709c4152350ce2a45c5e41a653fda1b6f52e6d17246b64a387 Read endpoint snapshots and decode workflow-views-v1 fields for admit_view with the live Git observation callback.
     pub fn read(
         &mut self,
         req: &Request,
@@ -167,24 +185,20 @@ impl QueryFacts {
         )?;
         let mut output: Value = req.decode(&raw)?;
         let same_commits = output["commits"] == json!([req.base.commit, req.candidate.commit]);
-        if !reply_matches(&req.request_id, output["request_id"].as_str(), same_commits) {
-            return Err("E_PROTOCOL: registration workflow query identity".into());
-        }
-        if let Some(extra) = output
+        let facts = output
             .as_object_mut()
             .and_then(|object| object.remove("git_facts"))
-        {
-            if !extra.is_null() {
-                self.record(reader, extra)?;
-            }
-        }
-        match view_result(output.get("error"), replay, output["replayed"].as_bool()) {
-            ViewResult::Reported(error) => Err(error
-                .as_str()
-                .ok_or("invalid registration workflow error")?
-                .to_owned()),
-            ViewResult::MissingReplay => Err("missing replayed registration view".into()),
-            ViewResult::Accepted => Ok(output),
-        }
+            .filter(|value| !value.is_null());
+        admit_view(
+            &req.request_id,
+            output["request_id"].as_str(),
+            same_commits,
+            facts,
+            |extra| self.record(reader, extra),
+            output.get("error").map(Value::as_str),
+            replay,
+            output["replayed"].as_bool(),
+        )?;
+        Ok(output)
     }
 }

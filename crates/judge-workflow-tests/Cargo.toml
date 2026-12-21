@@ -18,6 +18,18 @@ chrono-judge-workflow = { path = "../judge-workflow" }
 [dev-dependencies]
 serde_yaml = { package = "serde_yaml_ng", version = "=0.10.0" }
 
+[[bin]]
+name = "workflow-under-test"
+path = "../judge-workflow/src/main.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "workflow-runner"
+path = "tests/fixtures/workflow_runner.rs"
+test = false
+bench = false
+
 [[test]]
 name = "verified_branch"
 path = "tests/verified_branch.rs"

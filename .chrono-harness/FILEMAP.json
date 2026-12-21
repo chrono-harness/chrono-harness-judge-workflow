@@ -1042,6 +1042,27 @@
       }
     },
     {
+      "path": "crates/judge-workflow-tests/tests/fixtures/workflow_runner.rs",
+      "owner": "judge-workflow-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:judge-workflow-tests"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-workflow-tests/tests/verified_evidence.rs",
+            "operation": "verify.judge-workflow-evidence-tests"
+          }
+        ]
+      }
+    },
+    {
       "path": "crates/judge-workflow-tests/tests/observation_age.rs",
       "owner": "judge-workflow-tests",
       "surface": "test",
