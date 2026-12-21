@@ -16,6 +16,10 @@ use vstd::vpanic as panic;
 mod installed;
 
 #[cfg(verus_keep_ghost)]
+#[path = "fixtures/workflow_runner.rs"]
+mod workflow_runner;
+
+#[cfg(verus_keep_ghost)]
 use policy::evidence::{InputIdentity, input_identity};
 
 #[cfg(not(verus_keep_ghost))]
@@ -432,4 +436,140 @@ fn mock_runner_output_preserves_error_precedence_and_the_original_command_stream
             Err("invalid command result lengths".into())
         );
     }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn registration_batches_preserve_equal_offsets_and_use_the_original_limit() {
+    let mut rows = vec![1, 2, 3];
+    let mut pending = Vec::new();
+    for (at, batch) in [(0, vec![0]), (1, vec![4, 5]), (1, vec![6]), (3, vec![7])] {
+        policy::store_processes(&mut pending, Some(Some(at)), Some(Some(batch)), true).unwrap();
+    }
+    assert_eq!(
+        policy::store_processes(&mut pending, Some(None), None, false),
+        Err("E_GIT_FACTS: unbound registration reader")
+    );
+    assert_eq!(
+        policy::store_processes(&mut pending, Some(None), Some(None), false),
+        Err("E_GIT_FACTS: invalid workflow processes")
+    );
+    policy::merge_history(&mut rows, pending).unwrap();
+    assert_eq!(rows, [0, 1, 4, 5, 6, 2, 3, 7]);
+    let mut shrunk = vec![1];
+    assert_eq!(
+        policy::merge_history(&mut shrunk, vec![(2, vec![3]), (1, vec![2])]),
+        Err("E_GIT_FACTS: workflow process history shrank")
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn workflow_entry_checks_registration_identity_before_facts_and_preserves_bound_failures() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::symlink,
+        process::{Command, Stdio},
+    };
+    let dir = std::env::temp_dir().join(format!("workflow-views-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let root = dir.canonicalize().unwrap();
+    let runner = env!("CARGO_BIN_EXE_workflow-runner");
+    symlink(runner, root.join("chrono-harness")).unwrap();
+    let sha = hex::encode(Sha256::digest(fs::read(runner).unwrap()));
+    fs::write(root.join("context"), br#"{"schema_version":1}"#).unwrap();
+    let input = json!({"admission":{"Ok":null},"request":{
+        "base":{"commit":"old","tree":"bt","root":root},
+        "candidate":{"commit":"new","tree":"ct","root":root},
+        "request_id":"w","judge_id":"workflow","registries":{"digest":"registry"},
+        "runner":{"path":"chrono-harness","sha256":sha},"config_path":"config",
+        "context":{"path":root.join("context"),"sha256":"stale"},
+        "observations":{"environment":{"effective":{"KEY":"value"}}},
+        "delta":[],"impact":{},"prior_results":[]
+    }})
+    .to_string();
+    let merged = json!(["before", "registry-a", "registry-b", "after"]);
+    let local = json!(["before", "after"]);
+    for (case, reason, expected) in [
+        (
+            "foreign",
+            "E_PROTOCOL: registration workflow query identity",
+            json!(["unbound"]),
+        ),
+        (
+            "local",
+            "E_GIT_FACTS: invalid workflow processes",
+            local.clone(),
+        ),
+        (
+            "array",
+            "E_GIT_FACTS: invalid registration processes",
+            local.clone(),
+        ),
+        (
+            "header",
+            "E_GIT_FACTS: workflow and registration bindings differ",
+            local,
+        ),
+        (
+            "error",
+            "invalid registration workflow error",
+            merged.clone(),
+        ),
+        ("reported", "E_REGISTRY: rejected", merged.clone()),
+        (
+            "shrank",
+            "E_GIT_FACTS: workflow process history shrank",
+            Value::Null,
+        ),
+        (
+            "accepted",
+            "E_BRANCH_CONTEXT: workflow requires matching explicit v2 context",
+            merged.clone(),
+        ),
+        (
+            "close",
+            "chrono-harness judge-evidence-v1: exit status: 5",
+            merged,
+        ),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_workflow-under-test"))
+            .arg("evaluate-workflow-v1")
+            .env_clear()
+            .env("PATH", &root)
+            .env("CASE", case)
+            .current_dir(&root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success() && out.stderr.is_empty(),
+            "{case}: {out:?}"
+        );
+        let decision: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            decision["findings"][0]["message"], reason,
+            "{case}: {decision}"
+        );
+        assert_eq!(
+            decision["outputs"]["git_facts"]["processes"], expected,
+            "{case}"
+        );
+        assert!(decision["outputs"].get("workflow").is_none());
+    }
+    fs::remove_file(root.join("chrono-harness")).unwrap();
+    fs::remove_file(root.join("context")).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

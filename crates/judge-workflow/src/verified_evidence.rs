@@ -243,6 +243,33 @@ pub fn registration_processes<T>(
     }
 }
 
+
+/// Invalid headers take precedence over process arrays. Only a bound batch
+/// extends the pending history.
+pub fn store_processes<T>(pending: &mut Vec<(usize, Vec<T>)>, local: Option<Option<usize>>,
+    remote: Option<Option<Vec<T>>>, same: bool) -> (out: Result<(), &'static str>)
+    ensures
+        out.is_err() ==> final(pending)@ == old(pending)@,
+        match (local,remote) {
+            (None,_) => out matches Err(e) && e@ == "E_GIT_FACTS: unbound workflow reader"@,
+            (_,None) => out matches Err(e) && e@ == "E_GIT_FACTS: unbound registration reader"@,
+            (Some(None),_) => out matches Err(e) && e@ == "E_GIT_FACTS: invalid workflow processes"@,
+            (_,Some(None)) => out matches Err(e) && e@ == "E_GIT_FACTS: invalid registration processes"@,
+            (Some(Some(i)),Some(Some(rows))) => if same {
+                out.is_ok() && final(pending)@ == old(pending)@.push((i,rows))
+            } else { out matches Err(e) && e@ == "E_GIT_FACTS: workflow and registration bindings differ"@ }
+        },
+{
+    let Some(n) = local else { return Err("E_GIT_FACTS: unbound workflow reader"); };
+    let Some(rows) = remote else { return Err("E_GIT_FACTS: unbound registration reader"); };
+    match registration_processes(n,rows,same) {
+        Ok(batch) => { pending.push(batch); Ok(()) },
+        Err(GitFactBindingError::LocalProcesses) => Err("E_GIT_FACTS: invalid workflow processes"),
+        Err(GitFactBindingError::RegistrationProcesses) => Err("E_GIT_FACTS: invalid registration processes"),
+        Err(GitFactBindingError::DifferentBinding) => Err("E_GIT_FACTS: workflow and registration bindings differ"),
+    }
+}
+
 pub fn splice_position(position: usize, final_local_count: usize) -> (valid: bool)
     ensures valid == (position <= final_local_count),
 {
@@ -270,6 +297,56 @@ pub fn next_splice<T>(pending: &mut Vec<(usize, T)>, local_count: usize)
             else { Err("E_GIT_FACTS: workflow process history shrank") }
         },
     }
+}
+
+
+/// Apply batches newest first. Positions always refer to the original
+/// local history, even after later registrations have extended it.
+pub open spec fn merged_history<T>(local: Seq<T>, pending: Seq<(usize, Vec<T>)>, limit: nat)
+    -> Option<Seq<T>>
+    decreases pending.len(),
+{
+    if pending.len() == 0 { Some(local) }
+    else {
+        let (position, rows) = pending.last();
+        if position > limit { None }
+        else {
+            merged_history(local.take(position as int) + rows@ + local.skip(position as int),
+                pending.drop_last(), limit)
+        }
+    }
+}
+
+pub fn merge_history<T>(local: &mut Vec<T>, batches: Vec<(usize, Vec<T>)>)
+    -> (result: Result<(), &'static str>)
+    ensures
+        merged_history(old(local)@,batches@,old(local)@.len()) ==
+            if result.is_ok() { Some(final(local)@) } else { None },
+        result matches Err(e) ==> e@ == "E_GIT_FACTS: workflow process history shrank"@,
+{
+    let limit = local.len();
+    let mut pending = batches;
+    let ghost goal = merged_history(local@,pending@,limit as nat);
+    while pending.len() > 0
+        invariant
+            limit == old(local)@.len(), limit <= local.len(),
+            goal == merged_history(old(local)@,batches@,limit as nat),
+            goal == merged_history(local@,pending@,limit as nat),
+        decreases pending.len(),
+    {
+        let ghost before = pending@;
+        let ghost original = local@;
+        let (position,mut rows) = match next_splice(&mut pending,limit) {
+            Err(e) => { assert(goal.is_none()); return Err(e); },
+            Ok(Some(pair)) => pair,
+            Ok(None) => { assert(false); continue; },
+        };
+        let mut tail = local.split_off(position);
+        local.append(&mut rows);
+        local.append(&mut tail);
+        assert(local@ =~= original.take(position as int) + before.last().1@ + original.skip(position as int));
+    }
+    Ok(())
 }
 
 /// Preserve the selected identity on either outcome. The caller reads and
