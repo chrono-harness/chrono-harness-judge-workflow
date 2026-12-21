@@ -594,31 +594,18 @@ pub use crate::verified_branch::BranchHistoryOrigin;
 
 /// Count commits behind the accepted base using the registered Git session.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 7fe6d84bfb9a8410d442abc9fe1fdec295a71fcea9c5f65a478ecede7ea1e750 Query reachable differences for history_endpoints, passing the observations to reachable_from_tip, truncates_branch_history and fork_is_common.
+// verus-boundary e1d3d6c12af0f4f1fa2cd0720e847a30771e51e6e25ffcda3ccd7826c45290dd Serialize checked_distance requests for the mutable Git session and return its counts or errors.
 pub fn history_distance(
     dev: &str,
     candidate: &str,
     origin: BranchHistoryOrigin<'_>,
     boundaries: &[String],
-    mut query: impl FnMut(Value) -> Result<usize, String>,
+    query: impl FnMut(Value) -> Result<usize, String>,
 ) -> Result<usize, String> {
-    let (fork, freshness_tip) = verified_branch::history_endpoints(origin, candidate);
-    let mut difference = |include: &str, exclude: &str| {
-        query(json!({"op":"reachable-difference-count", "include":include, "exclude":exclude}))
-    };
-    let mut contains =
-        |tip: &str, commit: &str| difference(commit, tip).map(verified_branch::reachable_from_tip);
-    for boundary in boundaries {
-        if verified_branch::truncates_branch_history(
-            contains(dev, boundary)?,
-            contains(candidate, boundary)?,
-            contains(fork, boundary)?,
-        ) {
-            return Err("E_HISTORY_MISSING: truncated ancestry beyond fork".into());
-        }
-    }
-    if !verified_branch::fork_is_common(contains(dev, fork)?, contains(candidate, fork)?) {
-        return Err("E_BRANCH_CONTEXT: fork is not a common ancestor".into());
-    }
-    difference(dev, freshness_tip)
+    let query = std::cell::RefCell::new(query);
+    verified_branch::checked_distance(dev, candidate, origin, boundaries, &|include, exclude| {
+        query.borrow_mut()(json!({
+            "op": "reachable-difference-count", "include": include, "exclude": exclude,
+        }))
+    })
 }
