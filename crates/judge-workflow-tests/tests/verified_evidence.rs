@@ -18,6 +18,50 @@ mod installed;
 #[cfg(verus_keep_ghost)]
 use policy::evidence::{InputIdentity, input_identity};
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn reply_decoding_and_pipe_closure_preserve_errors_and_stop_early() {
+    use policy::{close_in_order, close_opened, decode_reply};
+    let partial = decode_reply::<u8, _, _, _>(
+        b"0",
+        false,
+        |_| panic!("decoded an incomplete reply"),
+        || "incomplete",
+    );
+    assert_eq!(partial, Err("incomplete"));
+    for decoded in [Ok(7), Err("bad data")] {
+        let out = decode_reply(
+            b"0\n",
+            true,
+            |bytes| {
+                assert_eq!(bytes, b"0\n");
+                decoded
+            },
+            || panic!("discarded complete reply"),
+        );
+        assert_eq!(out, decoded);
+    }
+    for missing in [None, Some(Err("open"))] {
+        assert_eq!(
+            close_opened(missing, |_: u8| panic!("no connection")),
+            Ok(())
+        );
+    }
+    let first = close_opened(Some(Ok(17)), |id| {
+        assert_eq!(id, 17);
+        Err("evidence")
+    });
+    assert_eq!(
+        close_in_order(first, || panic!("took the second connection")),
+        Err("evidence")
+    );
+    assert_eq!(
+        close_in_order(Ok(()), || Err("artifacts")),
+        Err("artifacts")
+    );
+    assert_eq!(close_in_order::<&str, _>(Ok(()), || Ok(())), Ok(()));
+}
+
 verus! {
 #[cfg(verus_keep_ghost)]
 fn unique_declarations_and_matching_judges() {

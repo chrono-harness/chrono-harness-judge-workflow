@@ -157,15 +157,13 @@ impl Request {
         let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         self.evidence(serde_json::json!({"operation":"decode-json","text":text}))
     }
-    // verus-boundary 29336a7abdaa22bfe49953784eae9097fbcf66e04d8f597ea5d2b4de12fb7a72 Close previously opened evidence and artifact pipes and propagate the first I/O error.
+    // verus-boundary 4820002ec621135bc3b7da20cbcbe51c776ce17b628dcb75166b6d46d6d98caa Take native session handles and submit the child close callbacks to close_in_order.
     pub fn finish(&mut self) -> Result<(), String> {
-        if let Some(Ok(connection)) = self.evidence.take() {
-            connection.finish()?;
-        }
-        if let Some(Ok(connection)) = self.artifacts.take() {
-            connection.finish()?;
-        }
-        Ok(())
+        use crate::verified_evidence::{close_in_order, close_opened};
+        close_in_order(
+            close_opened(self.evidence.take(), Connection::finish),
+            || close_opened(self.artifacts.take(), Connection::finish),
+        )
     }
 }
 #[cfg(not(verus_keep_ghost))]
