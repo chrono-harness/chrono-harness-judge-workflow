@@ -11,6 +11,50 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::vpanic as panic;
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn predecessor_replay_stops_before_looking_up_any_later_response() {
+    use std::cell::RefCell;
+    let rows = [("second", 2), ("first", 1), ("repeat", 3), ("repeat", 3)];
+    let replay = |prior: &[(&str, u8)]| {
+        let calls = RefCell::new(Vec::new());
+        let result = policy::check_predecessors(
+            prior.len(),
+            |i| {
+                calls.borrow_mut().push((i, None));
+                policy::unique_record(rows.len(), |r| rows[r].0 == prior[i].0)
+            },
+            |i, row| {
+                calls.borrow_mut().push((i, Some(row)));
+                rows[row].1 == prior[i].1
+            },
+        );
+        (result, calls.into_inner())
+    };
+    let missing = Err((0, "E_WORKFLOW_EVIDENCE: predecessor not observed"));
+    let differs = |i| Err((i, "E_WORKFLOW_EVIDENCE: predecessor differs"));
+    assert_eq!(replay(&[]), (Ok(()), vec![]));
+    let through_second = vec![(0, None), (0, Some(1)), (1, None), (1, Some(0))];
+    assert_eq!(
+        replay(&[("first", 1), ("second", 2)]),
+        (Ok(()), through_second.clone())
+    );
+    assert_eq!(
+        replay(&[("first", 1), ("second", 9)]),
+        (differs(1), through_second)
+    );
+    assert_eq!(
+        replay(&[("first", 0), ("absent", 0)]),
+        (differs(0), vec![(0, None), (0, Some(1))])
+    );
+    for bad in ["absent", "repeat"] {
+        assert_eq!(
+            replay(&[(bad, 3), ("second", 9)]),
+            (missing, vec![(0, None)])
+        );
+    }
+}
+
 verus! {
 
 #[cfg_attr(not(verus_keep_ghost), test)]
