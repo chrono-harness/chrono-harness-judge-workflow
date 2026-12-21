@@ -433,6 +433,27 @@ fn published_branch_is_bound_to_the_pull_merge() {
         "E_BRANCH_STALE: age_ns=86400000000001"
     );
     let ordinary = published_round(&ctx, "ctx", "main", &report, &payload, &parents).unwrap();
+    let extra = ["base".into(), "source".into(), "extra".into()];
+    assert!(published_round(&ctx, "ctx", "main", &report, &payload, &extra).is_err());
+    let mut missing = report.clone();
+    missing["detection"]["worktree_observation"]["origin"]["run_kind"] = Value::Null;
+    assert_eq!(
+        published_round(&ctx, "ctx", "main", &missing, &payload, &parents).unwrap_err(),
+        "E_BRANCH_CONTEXT: detector's publication differs from its original branch and target"
+    );
+    let mut empty = ctx.clone();
+    let mut changed = report.clone();
+    let publication = &mut empty["github_branch_publication"];
+    publication["target_commit"] = json!("");
+    let original = &mut changed["detection"]["worktree_observation"]["origin"];
+    original["publication"] = publication.clone();
+    original["source_context_sha256"] = json!(hex::encode(Sha256::digest(
+        serde_json::to_vec(publication).unwrap()
+    )));
+    assert_eq!(
+        published_round(&empty, "ctx", "main", &changed, &payload, &parents).unwrap_err(),
+        "E_BRANCH_CONTEXT: detector's publication differs from its original branch and target"
+    );
     assert_eq!(
         ordinary
             .age(&ctx, &json!({"staleness":{"max_age_hours":1}}))

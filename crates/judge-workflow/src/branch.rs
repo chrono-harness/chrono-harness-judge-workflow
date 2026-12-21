@@ -247,7 +247,7 @@ pub struct NativeRound {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 13a02a1d9b4c11ee67e8938e24918ed8aec51796937073d1b1dd1e7284502d1c Extract bound GitHub report, origin, and parent fields for detection_bound, required_field_matches, publication_target, pull_matches, head_clock_allowed and ordered_admission.
+// verus-boundary 031ee7a9f281435e9516173a6a1e1e14d9b395bb83fd327ed7ea42cdcfab10d6 Decode report and origin pairs, hash the matching publication and supply native timestamps and parents for the verified identity and admission checks.
 pub fn published_round(
     ctx: &Value,
     digest: &str,
@@ -262,7 +262,7 @@ pub fn published_round(
     let observation = &detection["worktree_observation"];
     let origin = &observation["origin"];
     let invalid = "E_BRANCH_CONTEXT: published branch differs from the bound native run";
-    if !verified_branch::detection_bound(
+    let bound = verified_branch::detection_bound(
         report["schema"].as_str(),
         detection["schema"].as_str(),
         report["initial"].as_bool(),
@@ -270,47 +270,54 @@ pub fn published_round(
         report["full_context"]["semantic_digest"] == digest,
         report["base"] == ctx["base"],
         report["candidate"] == ctx["candidate"],
-    ) || ["event", "source", "base", "candidate", "event_head"]
-        .iter()
-        .any(|k| {
-            !verified_branch::required_field_matches(report[k].as_str(), detection[k].as_str())
-        })
-        || !verified_branch::required_field_matches(
-            detection["repository"].as_str(),
-            publication["target_repository"].as_str(),
-        )
-        || !verified_branch::required_field_matches(
-            detection["repository"].as_str(),
-            payload["repository"]["full_name"].as_str(),
-        )
-        || !same_native_run(run, detection)
-    {
+    );
+    let range = |key: &str| (report[key].as_str(), detection[key].as_str());
+    let repository = detection["repository"].as_str();
+    if !verified_branch::detection_identity(
+        bound,
+        &[
+            range("event"),
+            range("source"),
+            range("base"),
+            range("candidate"),
+            range("event_head"),
+            (repository, publication["target_repository"].as_str()),
+            (repository, payload["repository"]["full_name"].as_str()),
+        ],
+        same_native_run(run, detection),
+    ) {
         return Err(
             "E_BRANCH_CONTEXT: native detection differs from the checked range, repository or run"
                 .into(),
         );
     }
+    let pair = |key: &str| (origin[key].as_str(), ctx[key].as_str());
     if !publication.is_object()
         || origin["publication"] != *publication
         || origin["source_context_sha256"] != crate::wire::digest(publication)?
-        || observation["observed_at"] != ctx["observed_at"]
-        || ctx["run_kind"] != "integration"
-        || ["branch_ref", "fork_point", "branch_started_at", "run_kind"]
-            .iter()
-            .any(|k| !verified_branch::required_field_matches(origin[k].as_str(), ctx[k].as_str()))
-        || publication["source_ref"] != ctx["branch_ref"]
-        || publication["target_ref"] != target
-        || !verified_branch::publication_target(
-            publication["source_ref"] == target,
-            publication["repository"] == publication["target_repository"],
-            publication["publication_activity"].as_u64(),
-            publication["target_activity"].as_u64(),
-        )
-        || publication["published_at"] != ctx["branch_started_at"]
-        || publication["first_remote_commit"] != origin["source_head"]
-        || ["repository", "first_remote_commit", "target_commit"]
-            .iter()
-            .any(|k| publication[k].as_str().is_none_or(str::is_empty))
+        || !verified_branch::publication_identity(verified_branch::PublicationIdentity {
+            observed: observation["observed_at"] == ctx["observed_at"],
+            kind: ctx["run_kind"].as_str(),
+            fields: [
+                pair("branch_ref"),
+                pair("fork_point"),
+                pair("branch_started_at"),
+                pair("run_kind"),
+            ],
+            source_ref: publication["source_ref"] == ctx["branch_ref"],
+            target_ref: publication["target_ref"] == target,
+            activity: verified_branch::publication_target(
+                publication["source_ref"] == target,
+                publication["repository"] == publication["target_repository"],
+                publication["publication_activity"].as_u64(),
+                publication["target_activity"].as_u64(),
+            ),
+            started: publication["published_at"] == ctx["branch_started_at"],
+            source_head: publication["first_remote_commit"] == origin["source_head"],
+            repository: publication["repository"].as_str(),
+            first: publication["first_remote_commit"].as_str(),
+            target: publication["target_commit"].as_str(),
+        })
     {
         return Err(
             "E_BRANCH_CONTEXT: detector's publication differs from its original branch and target"
@@ -322,9 +329,7 @@ pub fn published_round(
         ..Default::default()
     };
     let pr = &payload["pull_request"];
-    let [base, head] = parents else {
-        return Err(invalid.into());
-    };
+    let (base, head) = verified_branch::merge_parents(parents).ok_or(invalid)?;
     if !verified_branch::pull_matches(verified_branch::PullFacts {
         event: report["event"] == "pull_request",
         source: report["source"] == "pr-workflow-merge-tree",
