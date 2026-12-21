@@ -21,12 +21,6 @@ pub fn retired_id(id: Option<&str>) -> (out: Result<&str, &'static str>)
     }
 }
 
-/// Only changed schema pairs contribute a migration requirement.
-pub fn schema_change(before: u64, after: u64) -> (change: Option<(u64,u64)>)
-    ensures change == if before != after { Some((before,after)) } else { None },
-{
-    if before != after { Some((before,after)) } else { None }
-}
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -43,7 +37,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 /// Adjudicate changed/removed identities; unchanged historical records are context.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary b328515ced7945978b861d821fe9681692a93ad65fc2ea6159dc499ed04685ab Load both Git snapshots, collect matching migrations via schema_change and matches_versions, and serialize the outcomes of admit_declaration and admit_migration.
+// verus-boundary 76edd292c6f373b822d895729e6df839a4a23feb8bd369194966d118a0a34727 Supply Git snapshots and JSON versions to schema_changes, sort and deduplicate pairs in BTreeSet, filter via matches_versions and serialize the migration_row and admit_migration results.
 pub fn evaluate(
     reader: &facts::Reader,
     req: &Request,
@@ -63,8 +57,7 @@ pub fn evaluate(
     let current = reader.snapshot(facts::Endpoint::Candidate)?;
     let (raw, raw_config) = (base.values, base.effective_path);
     let (now, now_config) = (current.values, current.effective_path);
-    let mut changes = BTreeSet::new();
-    for key in ["config", "filemap", "projects", "judges", "workflow"] {
+    let changes = verified_transition::schema_changes(|key| {
         let op = if key == "config" {
             raw_config.as_str()
         } else {
@@ -77,10 +70,9 @@ pub fn evaluate(
         };
         let ov = raw[op]["schema_version"].as_u64().unwrap();
         let nv = now[np]["schema_version"].as_u64().unwrap();
-        if let Some(change) = schema_change(ov, nv) {
-            changes.insert(change);
-        }
-    }
+        (ov, nv)
+    });
+    let changes: BTreeSet<_> = changes.into_iter().flatten().collect();
     let mut migrations = vec![];
     for (from, to) in changes {
         let rows: Vec<_> = b.workflow["migrations"]
@@ -96,9 +88,8 @@ pub fn evaluate(
                 )
             })
             .collect();
-        super::verified_transition::admit_declaration(rows.len())
+        let m = verified_transition::migration_row(&rows)
             .map_err(super::verified_transition::MigrationError::message)?;
-        let m = rows[0];
         let c = &b.conversion;
         let test = m
             .get("test")

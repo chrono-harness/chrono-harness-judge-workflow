@@ -12,6 +12,47 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::vpanic as panic;
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn schema_pairs_keep_downgrades_and_require_one_declaration() {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+    let reads = RefCell::new(Vec::new());
+    let deltas = policy::schema_changes(|key| {
+        reads.borrow_mut().push(key);
+        match key {
+            "config" => (5, 3),
+            "filemap" => (2, 4),
+            "projects" => (1, 1),
+            "judges" => (5, 3),
+            "workflow" => (4, 8),
+            _ => panic!("unexpected registry"),
+        }
+    });
+    assert_eq!(
+        reads.into_inner(),
+        ["config", "filemap", "projects", "judges", "workflow"]
+    );
+    assert_eq!(
+        deltas,
+        [Some((5, 3)), Some((2, 4)), None, Some((5, 3)), Some((4, 8))]
+    );
+    let required: BTreeSet<_> = deltas.into_iter().flatten().collect();
+    assert_eq!(
+        required.into_iter().collect::<Vec<_>>(),
+        [(2, 4), (4, 8), (5, 3)]
+    );
+    assert!(matches!(
+        policy::migration_row::<u8>(&[]),
+        Err(MigrationError::DeclarationCount)
+    ));
+    assert!(matches!(policy::migration_row(&[&9]), Ok(&9)));
+    assert!(matches!(
+        policy::migration_row(&[&9, &9]),
+        Err(MigrationError::DeclarationCount)
+    ));
+}
+
 verus! {
 
 #[cfg(verus_keep_ghost)]
@@ -23,9 +64,9 @@ fn only_an_actual_version_transition_is_returned_with_both_values() {
     let name = policy::transition::retired_id(Some("case"));
     let invalid = policy::transition::retired_id(None);
     assert(name.unwrap()@ == "case"@ && invalid.unwrap_err()@ == "invalid removed test identity"@);
-    let same = policy::transition::schema_change(7, 7);
-    let forward = policy::transition::schema_change(2, 4);
-    let backward = policy::transition::schema_change(4, 2);
+    let same = policy::schema_change(7, 7);
+    let forward = policy::schema_change(2, 4);
+    let backward = policy::schema_change(4, 2);
     assert(same.is_none() && forward == Some((2u64,4u64)) && backward == Some((4u64,2u64)));
 }
 

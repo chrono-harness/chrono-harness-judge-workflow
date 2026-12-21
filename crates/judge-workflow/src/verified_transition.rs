@@ -12,6 +12,45 @@ pub mod transition;
 
 verus! {
 
+pub fn schema_change(before: u64, after: u64) -> (change: Option<(u64, u64)>)
+    ensures change == if before != after { Some((before, after)) } else { None },
+{
+    if before != after { Some((before, after)) } else { None }
+}
+
+#[verifier::prophetic]
+pub open spec fn observed_delta<F: Fn(&'static str) -> (u64, u64)>(
+    versions: F, key: &'static str, change: Option<(u64, u64)>,
+) -> bool {
+    exists|pair: (u64, u64)| #[trigger] versions.ensures((key,), pair)
+        && change == if pair.0 == pair.1 { None } else { Some(pair) }
+}
+
+/// Read a pair for every registry, even when an earlier pair is unchanged.
+pub fn schema_changes<F: Fn(&'static str) -> (u64, u64)>(versions: F)
+    -> (out: [Option<(u64, u64)>; 5])
+    requires forall|key: &'static str| versions.requires((key,)),
+    ensures
+        observed_delta(versions, "config", out[0]),
+        observed_delta(versions, "filemap", out[1]),
+        observed_delta(versions, "projects", out[2]),
+        observed_delta(versions, "judges", out[3]),
+        observed_delta(versions, "workflow", out[4]),
+{
+    let config = versions("config");
+    let filemap = versions("filemap");
+    let projects = versions("projects");
+    let judges = versions("judges");
+    let workflow = versions("workflow");
+    [
+        schema_change(config.0, config.1),
+        schema_change(filemap.0, filemap.1),
+        schema_change(projects.0, projects.1),
+        schema_change(judges.0, judges.1),
+        schema_change(workflow.0, workflow.1),
+    ]
+}
+
 /// Keep the first failure and the exact registered inputs used by the caller.
 pub fn transition_inputs<'a, D, Q, O>(
     declaration: Option<(&'a D, Result<&'a Q, &'a str>)>, obligations: Option<&'a O>,
@@ -223,6 +262,15 @@ pub fn admit_declaration(count: usize) -> (out: Result<(), MigrationError>)
     ensures out == if count == 1 { Ok(()) } else { Err(MigrationError::DeclarationCount) },
 {
     if count == 1 { Ok(()) } else { Err(MigrationError::DeclarationCount) }
+}
+
+pub fn migration_row<'a, T>(rows: &[&'a T]) -> (out: Result<&'a T, MigrationError>)
+    ensures out == if rows.len() == 1 { Ok(rows[0]) } else { Err(MigrationError::DeclarationCount) },
+{
+    match admit_declaration(rows.len()) {
+        Err(error) => Err(error),
+        Ok(()) => Ok(rows[0]),
+    }
 }
 
 fn conversion_matches(facts: ConversionFacts) -> (admitted: bool)
