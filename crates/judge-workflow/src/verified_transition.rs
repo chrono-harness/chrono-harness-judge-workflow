@@ -74,6 +74,42 @@ pub fn transition_inputs<'a, D, Q, O>(
     }
 }
 
+/// Complete repairs before test removals, then append owner decisions in declaration order.
+pub fn ordered_retirements<T, E, A, D, O>(repairs: A, tests: D, owners: O)
+    -> (out: Result<(Vec<T>, Vec<T>), E>)
+    where A: FnOnce() -> Result<Vec<T>, E>, D: FnOnce() -> Result<Vec<T>, E>,
+          O: FnOnce() -> Result<Vec<T>, E>,
+    requires repairs.requires(()), tests.requires(()), owners.requires(()),
+    ensures
+        match out {
+            Ok((decisions, fixes)) => repairs.ensures((), Ok(fixes)) &&
+                exists|removed: Vec<T>, retired: Vec<T>|
+                    #[trigger] tests.ensures((), Ok(removed))
+                    && #[trigger] owners.ensures((), Ok(retired))
+                    && decisions@ == removed@ + retired@,
+            Err(error) => repairs.ensures((), Err(error)) ||
+                ((exists|fixes: Vec<T>| repairs.ensures((), Ok(fixes))) &&
+                    (tests.ensures((), Err(error)) ||
+                        ((exists|removed: Vec<T>| tests.ensures((), Ok(removed))) &&
+                            owners.ensures((), Err(error))))),
+        },
+{
+    let fixes = match repairs() {
+        Ok(rows) => rows,
+        Err(error) => return Err(error),
+    };
+    let mut decisions = match tests() {
+        Ok(rows) => rows,
+        Err(error) => return Err(error),
+    };
+    let mut retired = match owners() {
+        Ok(rows) => rows,
+        Err(error) => return Err(error),
+    };
+    decisions.append(&mut retired);
+    Ok((decisions, fixes))
+}
+
 pub fn repair_node(node: Option<&str>) -> (out: Result<&str, &str>)
     ensures match node {
         Some(id) => out == Ok::<&str, &str>(id),

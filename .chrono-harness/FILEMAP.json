@@ -1093,7 +1093,16 @@
           "kind": "test-execution",
           "to": "test:judge-workflow-tests"
         }
-      ]
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/judge-workflow-tests/tests/verified_transition.rs",
+            "operation": "verify.judge-workflow-transition-tests"
+          }
+        ]
+      }
     },
     {
       "path": "crates/judge-workflow-tests/tests/verified_branch.rs",

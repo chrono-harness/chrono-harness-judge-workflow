@@ -134,7 +134,7 @@ pub fn evaluate(
 
 /// Resolve required repairs before reporting the declared test and owner retirements.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 12aae832c527ce50fc6448d72266676ed32141cb5a4e516113f4ab54422a976f Serialize the registration iterator results after transition_inputs, repair_node, repair_target and repair_is_complete.
+// verus-boundary 3ddbf03e0e5b8535bdb49d40d60182adab9612343aa0c9ae778492da7975f591 Supply native registration iterators and JSON reports to ordered_retirements after transition_inputs, repair_node, repair_target and repair_is_complete.
 pub fn retirement_reports(
     changes: Option<&Changes>,
     impact: &Value,
@@ -145,44 +145,58 @@ pub fn retirement_reports(
     let declarations = changes.map(|c| (c, c.requests.as_ref().map_err(String::as_str)));
     let (changes, requests, required_tests) =
         verified_transition::transition_inputs(declarations, impact["required_tests"].as_array())?;
-    let mut decisions = vec![];
-    let mut ambiguities = vec![];
-    for required in required_tests {
-        let node = verified_transition::repair_node(required["node"].as_str())?;
-        let Some(ambiguity) = changes.ambiguities.get(node) else {
-            continue;
-        };
-        let definitions = &ambiguity.definitions;
-        let target =
-            verified_transition::repair_target(node, requests.get(node).map(Option::as_deref));
-        if !verified_transition::repair_is_complete(
-            ambiguity.repaired,
-            tests.get(target).map(String::as_str),
-            old_costs.get(node).is_some(),
-        ) {
-            return Err(format!(
-                "E_RETIREMENT: ambiguity needs explicit repair, old costs and executed replacement: {node}"
-            ));
-        }
-        ambiguities.push(
-            json!({"node":node,"definitions":definitions,"replacement":target,"status":"repaired"}),
-        );
-    }
-    for (node, replacement) in &changes.removed_tests {
-        decisions.push(retired_test_report(
-            node,
-            replacement,
-            impact,
-            tests,
-            receipts,
-            old_costs,
-        )?);
-    }
-    for owner in &changes.removed_owners {
-        let replacement = owner.replacement.as_ref().map_err(Clone::clone)?;
-        decisions.push(json!({"kind": owner.kind, "id": owner.id, "replacement": replacement, "status":"declared-removal"}));
-    }
-    Ok((decisions, ambiguities))
+    verified_transition::ordered_retirements(
+        || {
+            let mut ambiguities = vec![];
+            for required in required_tests {
+                let node = verified_transition::repair_node(required["node"].as_str())?;
+                let Some(ambiguity) = changes.ambiguities.get(node) else {
+                    continue;
+                };
+                let definitions = &ambiguity.definitions;
+                let target = verified_transition::repair_target(
+                    node,
+                    requests.get(node).map(Option::as_deref),
+                );
+                if !verified_transition::repair_is_complete(
+                    ambiguity.repaired,
+                    tests.get(target).map(String::as_str),
+                    old_costs.get(node).is_some(),
+                ) {
+                    return Err(format!(
+                        "E_RETIREMENT: ambiguity needs explicit repair, old costs and executed replacement: {node}"
+                    ));
+                }
+                ambiguities.push(json!({
+                    "node": node, "definitions": definitions,
+                    "replacement": target, "status": "repaired"
+                }));
+            }
+            Ok(ambiguities)
+        },
+        || {
+            changes
+                .removed_tests
+                .iter()
+                .map(|(node, replacement)| {
+                    retired_test_report(node, replacement, impact, tests, receipts, old_costs)
+                })
+                .collect()
+        },
+        || {
+            changes
+                .removed_owners
+                .iter()
+                .map(|owner| {
+                    let replacement = owner.replacement.as_ref().map_err(Clone::clone)?;
+                    Ok(json!({
+                        "kind": owner.kind, "id": owner.id,
+                        "replacement": replacement, "status": "declared-removal"
+                    }))
+                })
+                .collect()
+        },
+    )
 }
 
 /// Assemble the workflow report for one removed test from the registered views.
