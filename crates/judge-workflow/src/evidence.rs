@@ -156,7 +156,7 @@ pub fn execution(
     execution_inner(req, registry, plan, evidence, false)
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary a7f7d466c0de5b3d5c6bfc586770ae284b3689f4bb7d27462e3dfa5da61a65a5 Read operation receipts, set cardinalities and collected reports for admit_receipt_reply, admit_collected, admit_unit_coverage, admit_execution and execution_record.
+// verus-boundary 74de1f544b8068414ca1997cfddf59b991976cfd87e8d9dc10dded53b8b4721d Observe route replies, report sets and execution identities. Supply plan-indexed record lookup, native deduplication, route diagnostics and process checks to check_operations and check_receipt.
 fn execution_inner(
     req: &Request,
     registry: &Registry,
@@ -244,27 +244,31 @@ fn execution_inner(
     if !admitted {
         return Err("E_WORKFLOW_EVIDENCE: incomplete test execution".into());
     }
-    let mut seen = BTreeSet::new();
-    for op in &plan.operations {
+    let seen = std::cell::RefCell::new(BTreeSet::new());
+    verified_execution::check_operations(plan.operations.len(), |i| {
+        let op = &plan.operations[i];
         let index = verified_certificate::unique_record(results.executed.len(), |i| {
             results.executed[i].operation == op.method.operation
         });
-        let index = execution_record(index, seen.insert(&op.method.operation))
-            .ok_or("E_WORKFLOW_EVIDENCE: duplicate/missing operation")?;
-        let result = &results.executed[index];
-        if !verified_execution::admit_operation(result.error.is_some(), result.status == "passed") {
-            return Err("E_WORKFLOW_EVIDENCE: failed operation".into());
-        }
-        if let Some(error) = &checks.operations[&op.method.operation] {
-            return Err(error.clone());
-        }
-        let receipt = result
-            .receipt
-            .as_ref()
-            .ok_or("E_ROUTE_MISSING: missing execution receipt")?;
-        process(req, &receipt.process)?;
-    }
-    Ok(())
+        let index = execution_record(index, seen.borrow_mut().insert(&op.method.operation));
+        let record = index.map(|index| {
+            let result = &results.executed[index];
+            (
+                verified_execution::admit_operation(
+                    result.error.is_some(),
+                    result.status == "passed",
+                ),
+                result.receipt.as_ref(),
+            )
+        });
+        verified_execution::check_receipt(
+            record,
+            || checks.operations[&op.method.operation].clone(),
+            |receipt| process(req, &receipt.process),
+        )
+        .err()
+    })
+    .map_err(|(_, error)| error)
 }
 #[cfg(not(verus_keep_ghost))]
 // verus-boundary 996eedd54d7e4a92b34f790d8c40d6332c0835483405c82e541e26d4301772fe Render the filesystem path with the prefix selected by location_kind.

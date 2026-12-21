@@ -16,6 +16,75 @@ use vstd::string::StringSliceAdditionalSpecFns;
 use vstd::vpanic as panic;
 
 #[cfg(not(verus_keep_ghost))]
+#[test]
+fn operation_receipts_preserve_error_priority_and_stop_at_the_first_failure() {
+    use std::cell::RefCell;
+    let log = RefCell::new(Vec::new());
+    let visit = |count: usize, invalid: usize, record, route_error: bool| {
+        log.borrow_mut().clear();
+        let result = policy::check_operations(count, |i| {
+            log.borrow_mut().push((i, "lookup"));
+            policy::check_receipt(
+                if i == invalid {
+                    record
+                } else {
+                    Some((true, Some(i)))
+                },
+                || {
+                    log.borrow_mut().push((i, "route"));
+                    (i == invalid && route_error).then(|| format!("route {i}"))
+                },
+                |receipt| {
+                    log.borrow_mut().push((receipt, "process"));
+                    if receipt == invalid {
+                        Err(format!("process {receipt}"))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .err()
+        });
+        (result, log.take())
+    };
+    assert_eq!(visit(0, 0, None, true), (Ok(()), vec![]));
+    let first = [(0, "lookup"), (0, "route"), (0, "process")];
+    assert_eq!(visit(1, 1, None, false), (Ok(()), first.to_vec()));
+    for (record, route_error, error, stages) in [
+        (
+            None,
+            true,
+            "E_WORKFLOW_EVIDENCE: duplicate/missing operation",
+            1,
+        ),
+        (
+            Some((false, None)),
+            true,
+            "E_WORKFLOW_EVIDENCE: failed operation",
+            1,
+        ),
+        (Some((true, None)), true, "route 1", 2),
+        (
+            Some((true, None)),
+            false,
+            "E_ROUTE_MISSING: missing execution receipt",
+            2,
+        ),
+        (Some((true, Some(1))), false, "process 1", 3),
+    ] {
+        let (result, observed) = visit(3, 1, record, route_error);
+        assert_eq!(result, Err((1, error.to_owned())));
+        let mut expected = first.to_vec();
+        expected.extend(
+            [(1, "lookup"), (1, "route"), (1, "process")]
+                .into_iter()
+                .take(stages),
+        );
+        assert_eq!(observed, expected);
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
 fn version_command() -> std::process::Command {
     let cli = std::env::var_os("CHRONO_WORKFLOW_TEST_CLI")
         .expect("the native check supplies the built chrono-judge-workflow path");

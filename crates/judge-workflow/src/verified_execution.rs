@@ -98,6 +98,63 @@ pub fn admit_operation(has_error: bool, passed: bool) -> (admitted: bool)
     !has_error && passed
 }
 
+/// Preserve the route diagnostic before considering the process receipt.
+pub fn check_receipt<T, R, P>(record: Option<(bool, Option<T>)>, route: R, process: P)
+    -> (out: Result<(), String>)
+    where R: FnOnce() -> Option<String>, P: FnOnce(T) -> Result<(), String>,
+    requires
+        route.requires(()),
+        forall|t: T| record == Some((true, Some(t))) ==> #[trigger] process.requires((t,)),
+    ensures match record {
+        None => out is Err && out->Err_0@ == "E_WORKFLOW_EVIDENCE: duplicate/missing operation"@,
+        Some((false, _)) => out is Err && out->Err_0@ == "E_WORKFLOW_EVIDENCE: failed operation"@,
+        Some((true, receipt)) => (out is Err && route.ensures((), Some(out->Err_0))) ||
+            (route.ensures((), None) && match receipt {
+                None => out is Err && out->Err_0@ == "E_ROUTE_MISSING: missing execution receipt"@,
+                Some(t) => process.ensures((t,), out),
+            }),
+    },
+{
+    let receipt = match record {
+        None => return Err("E_WORKFLOW_EVIDENCE: duplicate/missing operation".to_string()),
+        Some((false, _)) => return Err("E_WORKFLOW_EVIDENCE: failed operation".to_string()),
+        Some((true, receipt)) => receipt,
+    };
+    if let Some(diagnostic) = route() {
+        return Err(diagnostic);
+    }
+    match receipt {
+        None => Err("E_ROUTE_MISSING: missing execution receipt".to_string()),
+        Some(t) => process(t),
+    }
+}
+
+/// Visit the plan in order. Preserve the first failing index and original diagnostic.
+pub fn check_operations<F>(count: usize, check: F) -> (out: Result<(), (usize, String)>)
+    where F: Fn(usize) -> Option<String>,
+    requires forall|i: usize| i < count ==> check.requires((i,)),
+    ensures match out {
+        Ok(()) => forall|i: usize| i < count ==> check.ensures((i,), None),
+        Err((i, error)) => i < count && check.ensures((i,), Some(error))
+            && forall|j: usize| j < i ==> check.ensures((j,), None),
+    },
+{
+    let mut i = 0usize;
+    while i < count
+        invariant
+            i <= count,
+            forall|j: usize| j < count ==> check.requires((j,)),
+            forall|j: usize| j < i ==> check.ensures((j,), None),
+        decreases count - i,
+    {
+        if let Some(error) = check(i) {
+            return Err((i, error));
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 /// A collected execution is admissible only when every identity and shape
 /// fact checked by the Rust adapter is present.
 pub open spec fn collected_admissible(
