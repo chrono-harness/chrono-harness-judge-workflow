@@ -247,7 +247,7 @@ pub struct NativeRound {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 031ee7a9f281435e9516173a6a1e1e14d9b395bb83fd327ed7ea42cdcfab10d6 Decode report and origin pairs, hash the matching publication and supply native timestamps and parents for the verified identity and admission checks.
+// verus-boundary 5d07a97fa09770b1bff59351ea99d0d6e7174a7ebf965545f7899fd00c53a5b7 Decode JSON pairs, supply wire::digest to publication_bound, and read timestamps and parents for the verified identity and admission checks.
 pub fn published_round(
     ctx: &Value,
     digest: &str,
@@ -292,9 +292,13 @@ pub fn published_round(
         );
     }
     let pair = |key: &str| (origin[key].as_str(), ctx[key].as_str());
-    if !publication.is_object()
-        || origin["publication"] != *publication
-        || origin["source_context_sha256"] != crate::wire::digest(publication)?
+    let original_matches = verified_branch::publication_bound(
+        publication.is_object(),
+        origin["publication"] == *publication,
+        origin["source_context_sha256"].as_str(),
+        || crate::wire::digest(publication),
+    )?;
+    if !original_matches
         || !verified_branch::publication_identity(verified_branch::PublicationIdentity {
             observed: observation["observed_at"] == ctx["observed_at"],
             kind: ctx["run_kind"].as_str(),

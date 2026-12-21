@@ -9,7 +9,35 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 use vstd::vpanic as panic;
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn mismatched_publications_do_not_invoke_the_serializer() {
+    for (object, same) in [(false, true), (true, false)] {
+        assert_eq!(
+            policy::publication_bound(object, same, Some("actual"), || -> Result<String, u8> {
+                panic!("invalid publication reached the serializer")
+            }),
+            Ok(false)
+        );
+    }
+}
+
 verus! {
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn publication_digest_requires_an_identical_original_and_preserves_the_first_error() {
+    use policy::publication_bound;
+    let failed = || -> (r: Result<String, u8>) ensures r == Err(7u8) { Err(7u8) };
+    let good = || -> (r: Result<String, u8>)
+        ensures r.is_ok() && r.unwrap()@ == "actual"@
+    { Ok("actual".to_string()) };
+    if !matches!(publication_bound(false, true, None, failed), Ok(false)) { panic!(); }
+    if !matches!(publication_bound(true, false, Some("actual"), failed), Ok(false)) { panic!(); }
+    if !matches!(publication_bound(true, true, None, failed), Err(7)) { panic!(); }
+    if !matches!(publication_bound(true, true, None, good), Ok(false)) { panic!(); }
+    if !matches!(publication_bound(true, true, Some("other"), good), Ok(false)) { panic!(); }
+    if !matches!(publication_bound(true, true, Some("actual"), good), Ok(true)) { panic!(); }
+}
+
 #[cfg_attr(not(verus_keep_ghost), test)]
 fn fork_names_may_match_but_only_a_distinct_same_repository_event_refreshes_time() {
     use policy::{publication_target, head_clock_allowed};

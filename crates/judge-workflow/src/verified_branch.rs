@@ -109,6 +109,24 @@ pub fn detection_identity(
     bound && matching_fields(fields) && same_run
 }
 
+/// A mismatched original must be rejected before computing its digest.
+pub fn publication_bound<E, F>(object: bool, same: bool, recorded: Option<&str>, digest: F)
+    -> (out: Result<bool, E>)
+    where F: FnOnce() -> Result<String, E>,
+    requires object && same ==> digest.requires(()),
+    ensures if !object || !same { out == Ok(false) } else {
+        match out {
+            Err(e) => digest.ensures((), Err(e)),
+            Ok(valid) => exists|s: String| #[trigger] digest.ensures((), Ok(s))
+                && valid == (recorded.is_some() && recorded.unwrap()@ == s@),
+        }
+    },
+{
+    if !object || !same { return Ok(false); }
+    let value = digest()?;
+    Ok(context_field_matches(recorded, value.as_str()))
+}
+
 pub struct PublicationIdentity<'a> {
     pub observed: bool,
     pub kind: Option<&'a str>,
