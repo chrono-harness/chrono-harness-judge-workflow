@@ -20,6 +20,56 @@ use policy::evidence::{InputIdentity, input_identity};
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn method_rows_keep_plan_order_and_stop_at_the_first_invalid_entry() {
+    use std::cell::RefCell;
+    let run = |methods: &[Option<u8>]| {
+        let log = RefCell::new(Vec::new());
+        let result = policy::method_contracts(
+            methods.len(),
+            |i| {
+                log.borrow_mut().push((i, "read"));
+                methods[i]
+            },
+            |i, d| {
+                log.borrow_mut().push((i, "admit"));
+                *d != 0
+            },
+            |i, d| {
+                log.borrow_mut().push((i, "bind"));
+                (i, d)
+            },
+        );
+        (result, log.into_inner())
+    };
+    assert_eq!(run(&[]), (Ok(vec![]), vec![]));
+    assert_eq!(
+        run(&[Some(5), Some(3), Some(5)]).0,
+        Ok(vec![(0, 5), (1, 3), (2, 5)])
+    );
+    assert_eq!(
+        run(&[None, Some(0)]),
+        (
+            Err((0, "E_WORKFLOW_EVIDENCE: method declaration")),
+            vec![(0, "read")]
+        )
+    );
+    assert_eq!(
+        run(&[Some(8), Some(0), None]),
+        (
+            Err((1, "E_WORKFLOW_EVIDENCE: changed method")),
+            vec![
+                (0, "read"),
+                (0, "admit"),
+                (0, "bind"),
+                (1, "read"),
+                (1, "admit")
+            ]
+        )
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn reply_decoding_and_pipe_closure_preserve_errors_and_stop_early() {
     use policy::{close_in_order, close_opened, decode_reply};
     let partial = decode_reply::<u8, _, _, _>(

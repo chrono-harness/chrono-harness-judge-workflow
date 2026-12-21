@@ -348,7 +348,7 @@ pub fn inputs(
     Ok(e)
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 66f60927517495c54e9af3c2fff3e9fed8f46893b71cab280f0b01de1ba69529 Supply JSON identities and responses to unique_record and check_predecessors, plus route, executable and method observations to the binding checks.
+// verus-boundary 9d68218903e22f60362f92304a433b97b4c5766a8501fddbbf514cf9fc421f74 Supply JSON identities, responses, routes and executable observations. Bind method_contracts to the plan, declaration lookup, expanded argv comparison and JSON serialization.
 pub fn binding(
     req: &Request,
     r: &Registry,
@@ -480,19 +480,23 @@ pub fn binding(
         json!({"path":relative(&req.candidate.root,&myself),"sha256":digest}),
     );
     let methods = methods?;
-    let mut contract = vec![];
-    for op in &plan.operations {
-        let d = declaration(methods.get(&op.method.operation).map(Vec::as_slice))
-            .ok_or("E_WORKFLOW_EVIDENCE: method declaration")?;
-        if !verified_evidence::admit_method(
-            &op.method.tool,
-            &d.tool,
-            context.expanded.get(&op.method.operation) == Some(&op.method.argv),
-        ) {
-            return Err("E_WORKFLOW_EVIDENCE: changed method".into());
-        }
-        contract.push(json!({"method":d,"predecessors":op.predecessors,"timeout_seconds":op.timeout_seconds,"output_limit_bytes":op.output_limit_bytes}));
-    }
+    let contract = verified_evidence::method_contracts(
+        plan.operations.len(),
+        |i| declaration(methods.get(&plan.operations[i].method.operation).map(Vec::as_slice)),
+        |i, definition| {
+            let method = &plan.operations[i].method;
+            verified_evidence::admit_method(
+                &method.tool,
+                &definition.tool,
+                context.expanded.get(&method.operation) == Some(&method.argv),
+            )
+        },
+        |i, definition| {
+            let op = &plan.operations[i];
+            json!({"method":definition,"predecessors":op.predecessors,"timeout_seconds":op.timeout_seconds,"output_limit_bytes":op.output_limit_bytes})
+        },
+    )
+    .map_err(|(_, message)| message)?;
     Ok(
         json!({"base":req.base.commit,"candidate_tree":req.candidate.tree,"registry_digest":req.registries.digest,"executables":executables,"tools":if let Some(c)=&results.completion {c.tools.clone()} else {tools(req, plan)?},"environment":plan.environment,"effective_inputs":inputs(effective,&req.base.commit,&req.candidate.commit,&req.candidate.tree,&req.candidate.root)?,"required_tests":{"obligations":impact["required_tests"],"selected":plan.selected,"methods":contract}}),
     )
