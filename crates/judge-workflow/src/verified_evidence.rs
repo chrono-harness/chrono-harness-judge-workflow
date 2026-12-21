@@ -88,6 +88,71 @@ pub fn admit_method(tool: &str, registered: &str, argv_matches: bool) -> (admitt
     tool == registered && argv_matches
 }
 
+#[verifier::prophetic]
+pub open spec fn bound_row<D, T, L, A, B>(lookup: L, admit: A, bind: B, i: usize, row: T) -> bool
+    where L: Fn(usize) -> Option<D>, A: Fn(usize, &D) -> bool, B: Fn(usize, D) -> T,
+{
+    exists|d: D| #[trigger] lookup.ensures((i,), Some(d))
+        && admit.ensures((i, &d), true) && bind.ensures((i, d), row)
+}
+
+#[verifier::prophetic]
+pub open spec fn method_bound<D, T, L, A, B>(lookup: L, admit: A, bind: B, i: usize) -> bool
+    where L: Fn(usize) -> Option<D>, A: Fn(usize, &D) -> bool, B: Fn(usize, D) -> T,
+{
+    exists|row: T| bound_row(lookup, admit, bind, i, row)
+}
+
+/// Emit one row per planned operation, or identify the first invalid declaration.
+pub fn method_contracts<D, T, L, A, B>(count: usize, lookup: L, admit: A, bind: B)
+    -> (out: Result<Vec<T>, (usize, &'static str)>)
+    where L: Fn(usize) -> Option<D>, A: Fn(usize, &D) -> bool, B: Fn(usize, D) -> T,
+    requires
+        forall|i: usize| i < count ==> lookup.requires((i,)),
+        forall|i: usize, d: D| i < count && lookup.ensures((i,), Some(d))
+            ==> admit.requires((i, &d)) && bind.requires((i, d)),
+    ensures match out {
+        Ok(rows) => rows.len() == count && forall|i: usize| i < count ==>
+            #[trigger] bound_row(lookup, admit, bind, i, rows[i as int]),
+        Err((i, reason)) => {
+            &&& i < count
+            &&& forall|j: usize| j < i ==> #[trigger] method_bound(lookup, admit, bind, j)
+            &&& (reason == "E_WORKFLOW_EVIDENCE: method declaration" && lookup.ensures((i,), None))
+                || (reason == "E_WORKFLOW_EVIDENCE: changed method" &&
+                    exists|d: D| #[trigger] lookup.ensures((i,), Some(d)) && admit.ensures((i, &d), false))
+        },
+    },
+{
+    let mut rows = Vec::new();
+    let mut i = 0usize;
+    while i < count
+        invariant
+            i <= count, rows.len() == i,
+            forall|k: usize| k < count ==> lookup.requires((k,)),
+            forall|k: usize, d: D| k < count && lookup.ensures((k,), Some(d))
+                ==> admit.requires((k, &d)) && bind.requires((k, d)),
+            forall|j: usize| j < i ==>
+                #[trigger] bound_row(lookup, admit, bind, j, rows[j as int]),
+        decreases count - i,
+    {
+        assert forall|j: usize| j < i implies #[trigger] method_bound(lookup, admit, bind, j) by {
+            assert(bound_row(lookup, admit, bind, j, rows[j as int]));
+        }
+        let d = match lookup(i) {
+            Some(d) => d,
+            None => return Err((i, "E_WORKFLOW_EVIDENCE: method declaration")),
+        };
+        if !admit(i, &d) {
+            return Err((i, "E_WORKFLOW_EVIDENCE: changed method"));
+        }
+        let row = bind(i, d);
+        assert(bound_row(lookup, admit, bind, i, row));
+        rows.push(row);
+        i += 1;
+    }
+    Ok(rows)
+}
+
 pub fn admit_plan_binding(binding_matches: bool, root_matches: bool) -> (admitted: bool)
     ensures admitted == (binding_matches && root_matches),
 {
