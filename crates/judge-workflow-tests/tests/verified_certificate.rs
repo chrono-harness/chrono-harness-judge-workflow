@@ -35,14 +35,23 @@ fn predecessor_replay_stops_before_looking_up_any_later_response() {
     let differs = |i| Err((i, "E_WORKFLOW_EVIDENCE: predecessor differs"));
     assert_eq!(replay(&[]), (Ok(()), vec![]));
     let through_second = vec![(0, None), (0, Some(1)), (1, None), (1, Some(0))];
-    assert_eq!(replay(&[("first", 1), ("second", 2)]), (Ok(()), through_second.clone()));
-    assert_eq!(replay(&[("first", 1), ("second", 9)]), (differs(1), through_second));
+    assert_eq!(
+        replay(&[("first", 1), ("second", 2)]),
+        (Ok(()), through_second.clone())
+    );
+    assert_eq!(
+        replay(&[("first", 1), ("second", 9)]),
+        (differs(1), through_second)
+    );
     assert_eq!(
         replay(&[("first", 0), ("absent", 0)]),
         (differs(0), vec![(0, None), (0, Some(1))])
     );
     for bad in ["absent", "repeat"] {
-        assert_eq!(replay(&[(bad, 3), ("second", 9)]), (missing, vec![(0, None)]));
+        assert_eq!(
+            replay(&[(bad, 3), ("second", 9)]),
+            (missing, vec![(0, None)])
+        );
     }
 }
 
