@@ -573,3 +573,334 @@ fn workflow_entry_checks_registration_identity_before_facts_and_preserves_bound_
     fs::remove_file(root.join("context")).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[cfg(not(verus_keep_ghost))]
+mod delivery {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::{
+        fs,
+        io::Write,
+        os::unix::fs::symlink,
+        path::{Path, PathBuf},
+        process::{Command, Stdio},
+    };
+
+    const CERT: &str = ".chrono-harness/state/certificate";
+    const REPORT: &str = ".chrono-harness/state/report";
+    fn hash(bytes: &[u8]) -> String {
+        hex::encode(Sha256::digest(bytes))
+    }
+    // These fixture identities contain only ASCII keys and integer JSON numbers.
+    fn digest(v: &Value) -> String {
+        hash(&serde_json::to_vec(v).unwrap())
+    }
+
+    struct Host {
+        root: PathBuf,
+        previous: Value,
+        workflow: Value,
+    }
+    impl Host {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!("workflow-{name}-{}", std::process::id()));
+            fs::create_dir(&path).unwrap();
+            let root = path.canonicalize().unwrap();
+            let image = |id: &str, path: &str| {
+                let file = Path::new(path).canonicalize().unwrap();
+                json!({"id":id,"executable":file,"sha256":hash(&fs::read(&file).unwrap())})
+            };
+            let previous = image("previous", env!("CARGO_BIN_EXE_workflow-runner"));
+            let workflow = image("workflow", env!("CARGO_BIN_EXE_workflow-under-test"));
+            symlink(
+                previous["executable"].as_str().unwrap(),
+                root.join("chrono-harness"),
+            )
+            .unwrap();
+            Self {
+                root,
+                previous,
+                workflow,
+            }
+        }
+
+        fn record(&self, judge: &Value, outputs: Value, id: &str) -> Value {
+            json!({"id":judge["id"],"state":"executed","request_id":id,"binding":judge,
+                "request_digest":"stdin","exit_code":0,
+                "response":{"judge_id":judge["id"],"request_id":id,"status":"pass","outputs":outputs,"findings":[]},
+                "process":{"argv":[judge["executable"]],"cwd":self.root,"environment":{"KEY":"value"},
+                "stdin_sha256":"stdin","stdout_sha256":"stdout","stderr_sha256":"stderr","stdout_bytes":[],
+                "executable":judge["executable"],"sha256":judge["sha256"]}})
+        }
+
+        fn fixture(&self, id: &str, collection: bool, certificate: Option<&Value>) -> Value {
+            let root = &self.root;
+            let mut ctx = json!({"schema_version":2,"base":"old","dev_tip":"old","fork_point":"old","candidate":id,
+                "branch_ref":"integration/check","run_kind":"integration","branch_started_at":"2026-01-01T00:00:00Z",
+                "observed_at":"2026-01-01T00:01:00Z"});
+            if let Some(sha) = certificate {
+                ctx["integration_evidence"] = sha.clone();
+                ctx["run_kind"] = json!("delivery");
+                ctx["branch_ref"] = json!("feature/ship");
+                ctx["observed_at"] = json!("2026-01-01T00:02:00Z");
+            }
+            let context = root.join(id);
+            fs::write(&context, ctx.to_string()).unwrap();
+            let mut effective = json!({"schema":"chrono-effective-inputs/v2",
+                "endpoints":{"base":{"commit":"old","files":{"external":{"location":"/external/data"}}},
+                    "candidate":{"commit":id,"files":{"absolute":{"location":root.join("in")}, "relative":{"location":"src/lib.rs"}}}}});
+            effective["identity"] = json!(digest(&effective["endpoints"]));
+            let mut plan = json!({"schema":"plan","identity":id,"root":root,"binding":{"candidate":id,
+                "base":"old","registry":"registry","context":digest(&ctx)},"environment":{"KEY":"value"},
+                "selected":{"test:a":["verify"],"test:b":["verify"]},"operations":[],"tools":{}});
+            let mut tests = json!({"plan":id,"selected":["test:a","test:b"],"tests":{"test:a":"passed","test:b":"passed"},
+                "executed":[],"removed":{},"blocked":[]});
+            plan["operations"] = json!([{"method":{"operation":"verify","tool":"compiler","argv":[root]},
+                "predecessors":[],"timeout_seconds":20,"output_limit_bytes":4096}]);
+            if collection {
+                tests["scope"] = json!("collect");
+                tests["completion"] = json!({"schema":"chrono-collected-completion/v1","status":"passed",
+                    "global_selected":["test:a","test:b"],"tools":{"compiler":"collected"},
+                    "required_units":["left","right"],"reports":[{"unit":"right"},{"unit":"left"}]});
+            } else {
+                let tool = root.join("bin/compiler");
+                plan["tools"]["compiler"] = json!({"program":"compiler","path":tool,"sha256":"tool",
+                    "version":{"argv":[tool,"--version"],"executable":tool,"sha256":"tool","cwd":root,
+                        "environment":{"KEY":"value"},"stdin_sha256":"empty","stdout_sha256":"version",
+                        "stderr_sha256":"empty","stdout_bytes":[]}});
+                let mut process = plan["tools"]["compiler"]["version"].clone();
+                process["argv"] = json!([tool, root]);
+                process["stdout_sha256"] = json!("result");
+                tests["executed"] = json!([{"operation":"verify","status":"passed",
+                    "receipt":{"process":process,"owner":"direct"}}]);
+            }
+            let outputs = json!({"impact":{"schema":"chrono-filemap-impact/v6","delta":[],"required_tests":[{"node":"test:a"},{"node":"test:b"}],
+                "workflow":{"schema":"chrono-workflow-selection/v1","integration_required":true}},
+                "tests":tests,"execution_plan":plan,"effective_inputs":effective,"costs":{"declared_before":{}}});
+            let previous = self.record(&self.previous, outputs, "prev");
+            let mut request = json!({"base":{"commit":"old","tree":"bt","root":root},
+                "candidate":{"commit":id,"tree":"ct","root":root},"registries":{"digest":"registry"},
+                "context":{"path":context,"sha256":digest(&ctx)},"request_id":id,"judge_id":"workflow",
+                "runner":{"path":root.join("chrono-harness"),"sha256":self.previous["sha256"]},"config_path":"config",
+                "delta":[],"impact":{},"prior_results":[previous["response"]],
+                "observations":{"environment":{"effective":{"KEY":"value"}},"judges":[previous],"report_path":REPORT}});
+            if collection {
+                request["scope"] = json!({"kind":"collect","manifest":"units"});
+            }
+            let config = json!({"schema_version":1,"registries":{"filemap":"filemap","projects":"projects","workflow":"workflow","judges":"judges"},
+                "tools":[{"id":"chrono-judge-registration","program":"registration"},{"id":"chrono-judge-routes","program":"routes"},
+                    {"id":"chrono-judge-projects","program":"projects"}],
+                "protocol":{"timeout_seconds":10,"stdout_limit_bytes":65536},"execution_units":{"collection_limits":{"report_bytes":65536}}});
+            let workflow = json!({"schema_version":1,"target_branch":"dev","integration_prefix":"integration/","feature_prefix":"feature/",
+                "staleness":{"max_age_hours":1,"max_behind_commits":2},"integration":{"evidence":CERT,"bind":["base","candidate_tree","registry_digest",
+                    "executables","tools","environment","effective_inputs","required_tests","results_digest"]}});
+            let view = json!({"commits":["old",id],"request_id":id,"git_facts":{"binding":"pair","processes":["registered"]},
+                "config":config,"projects":{"schema_version":1},"filemap":{"schema_version":1},
+                "judges":{"schema_version":1,"judges":[self.previous,self.workflow]},"workflow":workflow,
+                "methods":{"Ok":{"verify":[{"operation":"verify","tool":"compiler","argv":["{root}"]}]}},
+                "test_operations":{"test:a":["verify"],"test:b":["verify"]},"effective_inputs":{"Ok":effective},
+                "changes":{"requests":{"Ok":{}},"removed_tests":{},"removed_owners":[],"ambiguities":{}},"conversion":{}});
+            json!({"request":request,"view":view})
+        }
+
+        fn run(&self, case: &str, fixture: &Value, expected: Option<&str>) -> (Value, Vec<String>) {
+            let root = &self.root;
+            fs::write(root.join("fixture"), fixture.to_string()).unwrap();
+            fs::write(root.join("queries"), "").unwrap();
+            let mut child = Command::new(env!("CARGO_BIN_EXE_workflow-under-test"))
+                .arg("evaluate-workflow-v1")
+                .env_clear()
+                .env("PATH", root)
+                .env("CASE", case)
+                .env("DELIVERY", "1")
+                .current_dir(root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let prepared = json!({"admission":{"Ok":null},"request":fixture["request"]});
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(prepared.to_string().as_bytes())
+                .unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(
+                out.status.success() && out.stderr.is_empty(),
+                "{case}: {out:?}"
+            );
+            let response: Value = serde_json::from_slice(&out.stdout).unwrap();
+            let messages = &response["findings"];
+            let queries = fs::read_to_string(root.join("queries")).unwrap();
+            let outputs = &response["outputs"];
+            if let Some(message) = expected {
+                assert_eq!(
+                    messages[0]["message"], message,
+                    "{case}: {response} {queries}"
+                );
+                assert_ne!(response["status"], "pass");
+                assert!(outputs.get("workflow").is_none());
+            } else {
+                assert_eq!(response["status"], "pass", "{case}: {response} {queries}");
+                assert_eq!(messages, &json!([]));
+                assert_eq!(outputs["workflow"]["input_completeness_proven"], false);
+            }
+            (outputs.clone(), queries.lines().map(String::from).collect())
+        }
+    }
+
+    #[test]
+    fn collected_certificate_replays_originals_before_accepting_delivery() {
+        let host = Host::new("collected");
+        let producer = host.fixture("producer", true, None);
+        let (outputs, calls) = host.run("produce", &producer, None);
+        let online = [
+            "workflow-views-v1",
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "check-collection-v1",
+            "plan-context-v1",
+        ];
+        assert_eq!(calls, online);
+        assert_eq!(outputs["workflow"]["mode"], "integration_run");
+        let bytes = fs::read(host.root.join(CERT)).unwrap();
+        let claim = &outputs["workflow"]["integration"];
+        assert_eq!(claim["path"], CERT);
+        assert_eq!(claim["sha256"], hash(&bytes));
+        assert_eq!(claim["producer_report"], REPORT);
+        let request = &producer["request"];
+        let own = host.record(&host.workflow, outputs.clone(), "producer");
+        let report = json!({"status":"pass","report_path":REPORT,"base":"old","candidate":"producer","candidate_tree":"ct",
+            "registry_digest":"registry","context_digest":request["context"]["sha256"],
+            "request":request,"findings":[],"artifacts":{"unit":"original"},
+            "judges":[request["observations"]["judges"][0],own],"executables":[request["runner"]]});
+        fs::write(host.root.join(REPORT), report.to_string()).unwrap();
+        let mut delivery = host.fixture("consumer", true, Some(&claim["sha256"]));
+        delivery["producer"] = request.clone();
+        let replay = [
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "producer-context",
+            "collection-plan-v1",
+            "replay",
+            "check-retained",
+        ];
+        let calls: Vec<_> = online.into_iter().chain(replay).collect();
+        let (delivered, trace) = host.run("delivery", &delivery, None);
+        assert_eq!(trace, calls);
+        let verdict = &delivered["workflow"];
+        assert_eq!(verdict["mode"], "delivery");
+        assert_eq!(
+            verdict["integration"],
+            json!({"sha256":claim["sha256"],"producer_report":REPORT,
+            "producer_report_sha256":hash(report.to_string().as_bytes()),"producer_candidate":"producer",
+            "consumer_candidate":"consumer","candidate_tree":"ct","commit_metadata_mapped":true})
+        );
+        assert_eq!(
+            delivered["git_facts"]["processes"],
+            json!([0, "registered", 1, "replayed", 2])
+        );
+        for (case, cause, steps) in [
+            (
+                "oversize",
+                "collected producer metadata and original streams exceed registered bound",
+                2,
+            ),
+            (
+                "extra-key",
+                "E_WORKFLOW_EVIDENCE: route context query identity",
+                3,
+            ),
+            ("plan", "collected global declaration plan differs", 4),
+            ("reject-replay", "missing replayed registration view", 5),
+            ("nonempty", "unexpected check-collection-v1 response", 6),
+            ("refusal", "retained rejected", 6),
+        ] {
+            let (out, trace) = host.run(
+                case,
+                &delivery,
+                Some(&format!("E_INTEGRATION_MISMATCH: {cause}")),
+            );
+            assert_eq!(trace, calls[..online.len() + steps], "{case}");
+            if steps >= 5 {
+                assert_eq!(out["git_facts"], delivered["git_facts"]);
+            }
+        }
+        fs::write(host.root.join(CERT), b"substituted").unwrap();
+        let (_, trace) = host.run(
+            "substitution",
+            &delivery,
+            Some("E_INTEGRATION_MISMATCH: certificate byte digest differs"),
+        );
+        assert_eq!(trace, online);
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
+    fn integration_binds_tool_and_endpoint_locations_and_preserves_first_failure() {
+        let host = Host::new("tool");
+        let fixture = host.fixture("direct", false, None);
+        let mut invalid = fixture.clone();
+        invalid["request"]["observations"]["report_path"] = json!("unretained");
+        host.run(
+            "missing",
+            &invalid,
+            Some("E_WORKFLOW_EVIDENCE: retained runner report path missing"),
+        );
+        assert!(!host.root.join(CERT).exists());
+        fs::write(host.root.join("processes"), "").unwrap();
+        let (out, trace) = host.run("direct", &fixture, None);
+        assert_eq!(
+            trace,
+            [
+                "workflow-views-v1",
+                "read-results-v1",
+                "check-plan-receipts-v1",
+                "plan-context-v1"
+            ]
+        );
+        assert_eq!(out["workflow"]["mode"], "integration_run");
+        assert_eq!(
+            fs::read_to_string(host.root.join("processes")).unwrap(),
+            "receipt\ntool\n"
+        );
+        let bytes = fs::read(host.root.join(CERT)).unwrap();
+        let cert: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            cert["tools"]["compiler"],
+            json!({"program":"compiler","path":"host:bin/compiler","sha256":"tool",
+            "version_argv":["--version"],"version_stdout_sha256":"version","version_stderr_sha256":"empty"})
+        );
+        assert_eq!(
+            cert["effective_inputs"],
+            json!({"base":{"commit":"old","files":{"external":{"location":"external:/external/data"}}},
+            "candidate":{"tree":"ct","files":{"absolute":{"location":"host:in"},"relative":{"location":"host:src/lib.rs"}}}})
+        );
+        for (case, error) in [
+            ("tool", "E_WORKFLOW_EVIDENCE: tool observation mismatch"),
+            ("location", "E_WORKFLOW_INPUT: location"),
+            ("files", "E_WORKFLOW_INPUT: files"),
+        ] {
+            let mut bad = fixture.clone();
+            let effective = &mut bad["view"]["effective_inputs"]["Ok"];
+            effective["endpoints"]["base"]["files"]["external"]["location"] = Value::Null;
+            if case == "files" {
+                effective["endpoints"]["base"]["files"] = Value::Null;
+            }
+            effective["identity"] = json!(digest(&effective["endpoints"]));
+            let inputs = effective.clone();
+            let prior = &mut bad["request"]["prior_results"][0];
+            prior["outputs"]["effective_inputs"] = inputs;
+            if case == "tool" {
+                prior["outputs"]["execution_plan"]["tools"]["compiler"]["version"]["argv"][0] =
+                    json!("other");
+            }
+            bad["request"]["observations"]["judges"][0]["response"] = prior.clone();
+            host.run(case, &bad, Some(error));
+            assert_eq!(fs::read(host.root.join(CERT)).unwrap(), bytes);
+        }
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+}

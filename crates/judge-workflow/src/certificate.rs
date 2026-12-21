@@ -81,7 +81,7 @@ pub fn validate_bind(r: &Registry) -> Result<(), String> {
     Ok(())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 85f5169c680d9b893665cbe805bdead11352ab2dda51fec9f37049fd425c4cd7 Serialize producer_fields and retained proof data to the checked state path with the native filesystem.
+// verus-boundary b55ff81d018c292359229e103f64a77a98674148cb267dfd6639a77c20fac779 Adapt producer fields, canonical serialization and native state path writes to publish.
 pub fn produce(
     req: &Request,
     r: &Registry,
@@ -109,11 +109,14 @@ pub fn produce(
     }
     binding["proof"] = value!({"context":ctx,"plan":plan,"results":results.wire,"effective_inputs":effective,"judges":req.observations["judges"]});
     let path = location(req, r)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let bytes = wire::canonical(&binding)?;
-    fs::write(path, &bytes).map_err(|e| e.to_string())?;
+    let ready = path.parent().map_or(Ok(()), |parent| {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())
+    });
+    let bytes = verified_certificate::publish(
+        ready,
+        || wire::canonical(&binding),
+        |bytes| fs::write(path, bytes).map_err(|e| e.to_string()),
+    )?;
     Ok(
         value!({"sha256":sha256(&bytes),"path":r.workflow["integration"]["evidence"],"producer_report":report,"validation_scope":"declared inputs; complete runtime closure remains a separate obligation"}),
     )
@@ -138,7 +141,7 @@ fn matching_values(pairs: &[(&Value, &Value)]) -> bool {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 039182f7332453fc45ec64df942c49a7424ea1584fd86a2bb6ff5ac5971c4e62 Read the retained evidence and invoke the runner, routes and projects queries, adapting their fields to the producer, report, age and integration predicates.
+// verus-boundary a5c82e37867a9e203605c1d2ec463b6b0d770427bfa2bf70ef655202d7530a95 Read the retained evidence and invoke the runner, routes and projects queries, adapting their fields to replay_collection and the producer, report, age and integration predicates.
 pub fn consume(
     queries: &mut crate::registration::QueryFacts,
     reader: &crate::facts::Reader,
@@ -382,18 +385,19 @@ pub fn consume(
                 serde_json::from_value(evidence::output(req, "execution_plan")?.clone())
                     .map_err(|e| e.to_string())?;
             let expected = routes::collection(req, r, &plan, &current_plan)?;
-            if !matching_values(&[(&expected, &proof["plan"])]) {
-                return Err("collected global declaration plan differs".into());
-            }
-            // Retain the workflow reader's observations for the fixed registration endpoints.
-            queries.read(req, reader, true)?;
-            projects::check_collection(
-                req,
-                r,
-                &proof["effective_inputs"],
-                &plan,
-                &results,
-                Some(value!({"request":original,"artifacts":report["artifacts"]})),
+            verified_certificate::replay_collection(
+                matching_values(&[(&expected, &proof["plan"])]),
+                |replay| queries.read(req, reader, replay),
+                || {
+                    projects::check_collection(
+                        req,
+                        r,
+                        &proof["effective_inputs"],
+                        &plan,
+                        &results,
+                        Some(value!({"request":original,"artifacts":report["artifacts"]})),
+                    )
+                },
             )?;
         }
         let observations = proof["judges"].as_array().ok_or("producer observations")?;

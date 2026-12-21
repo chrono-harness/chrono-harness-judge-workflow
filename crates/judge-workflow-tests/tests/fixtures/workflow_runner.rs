@@ -11,6 +11,9 @@ use std::{
 fn main() {
     let args: Vec<_> = env::args().skip(1).collect();
     let case = env::var("CASE").unwrap();
+    if env::var_os("DELIVERY").is_some() {
+        return delivery(&args[0], &case);
+    }
     let mut input = io::stdin().lock();
     let mut registration = json!({"request_id":"w","commits":["old","new"],
         "git_facts":{"binding":"pair","processes":["registry-a","registry-b"]},
@@ -101,5 +104,242 @@ fn main() {
     }
     if case == "close" {
         process::exit(if operation == "git-facts-v1" { 4 } else { 5 });
+    }
+}
+
+// The workflow executable owns the verdict and certificate. This process
+// supplies only the facts returned at the three session and command boundaries.
+fn delivery(operation: &str, case: &str) {
+    let fixture: Value = serde_json::from_slice(&std::fs::read("fixture").unwrap()).unwrap();
+    let request = &fixture["request"];
+    let view = &fixture["view"];
+    let root = env::current_dir().unwrap();
+    assert_eq!(request["candidate"]["root"], json!(root));
+    let mut input = io::stdin().lock();
+    if operation == "run-command-v1" {
+        let mut header = String::new();
+        input.read_line(&mut header).unwrap();
+        let header: Value = serde_json::from_str(&header).unwrap();
+        let q: Value = serde_json::from_reader(input).unwrap();
+        let command = header["args"][0].as_str().unwrap();
+        let program = match command {
+            "workflow-views-v1" => "registration",
+            "read-results-v1" | "check-collection-v1" => "projects",
+            _ => "routes",
+        };
+        assert_eq!(
+            header,
+            json!({"program":program,"args":[command],"env":{"KEY":"value"},
+            "timeout_seconds":10,"output_limit_bytes":65536})
+        );
+        let original = &fixture["producer"];
+        let retained = &original["prior_results"][0]["outputs"];
+        let current = &request["prior_results"][0]["outputs"];
+        let mut label = command;
+        let mut exit = 0;
+        let bytes = match command {
+            "workflow-views-v1" => {
+                let replay = q["replay"].as_bool().unwrap();
+                assert_eq!(
+                    q,
+                    json!({"request":request,"originals":[{"config":"base"},{"config":"candidate"}],"replay":replay})
+                );
+                let mut result = view.clone();
+                if replay {
+                    label = "replay";
+                    result["git_facts"]["processes"] = json!(["replayed"]);
+                    result["replayed"] = json!(case != "reject-replay");
+                }
+                result.to_string()
+            }
+            "read-results-v1" => {
+                assert!(q == current["tests"] || q == retained["tests"]);
+                json!({"passed":true,"results":q}).to_string()
+            }
+            "check-plan-receipts-v1" => {
+                let plan = &q["plan"];
+                assert!(plan == &current["execution_plan"] || plan == &retained["execution_plan"]);
+                let receipts = if let Some(row) = current["tests"]["executed"].get(0) {
+                    json!({"verify":row["receipt"]})
+                } else {
+                    json!({})
+                };
+                assert_eq!(q["receipts"], receipts);
+                json!({"plan":plan["identity"],"operations":{"verify":null}}).to_string()
+            }
+            "plan-context-v1" => {
+                let old = q["request"] != *request;
+                let outputs = if old {
+                    assert_eq!(q["request"], *original);
+                    retained
+                } else {
+                    current
+                };
+                assert_eq!(q["effective_inputs"], outputs["effective_inputs"]);
+                let mut expanded = if old {
+                    assert_eq!(q["templates"], json!({}));
+                    json!({})
+                } else {
+                    assert_eq!(q["templates"], json!({"verify":["{root}"]}));
+                    json!({"verify":[root]})
+                };
+                if old {
+                    label = "producer-context";
+                    if case == "extra-key" {
+                        expanded["extra"] = json!([]);
+                    }
+                }
+                json!({"request_id":q["request"]["request_id"],"binding":outputs["execution_plan"]["binding"],"expanded":expanded}).to_string()
+            }
+            "collection-plan-v1" => {
+                assert_eq!(
+                    q,
+                    json!({"root":root,"binding":retained["execution_plan"]["binding"],"selected":["test:a","test:b"],
+                    "filemap":view["filemap"],"projects":view["projects"],"test_operations":view["test_operations"],
+                    "environment":current["execution_plan"]["environment"]})
+                );
+                let mut plan = retained["execution_plan"].clone();
+                if case == "plan" {
+                    plan["identity"] = json!("substituted");
+                }
+                plan.to_string()
+            }
+            "check-collection-v1" => {
+                assert_eq!(q["request"], *request);
+                let outputs = if q["retained"].is_null() {
+                    assert!(q.get("retained").is_some());
+                    current
+                } else {
+                    label = "check-retained";
+                    assert_eq!(
+                        q["retained"],
+                        json!({"request":original,"artifacts":{"unit":"original"}})
+                    );
+                    retained
+                };
+                assert_eq!(q["effective_inputs"], outputs["effective_inputs"]);
+                assert_eq!(q["plan"], outputs["execution_plan"]);
+                assert_eq!(q["results"], outputs["tests"]);
+                match (label, case) {
+                    ("check-retained", "nonempty") => "extra".to_string(),
+                    ("check-retained", "refusal") => {
+                        exit = 3;
+                        "retained rejected\n".to_string()
+                    }
+                    _ => String::new(),
+                }
+            }
+            _ => panic!("{command}"),
+        };
+        let mut trace = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("queries")
+            .unwrap();
+        writeln!(trace, "{label}").unwrap();
+        println!(
+            "{}",
+            json!({"exit_code":exit,"stdout_length":if exit==0 {bytes.len()}else{0},
+            "stderr_length":if exit==0 {0}else{bytes.len()}})
+        );
+        print!("{bytes}");
+        return;
+    }
+    let mut observations = Vec::new();
+    for line in input.lines() {
+        let q: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let result = match operation {
+            "git-facts-v1" => match q["op"].as_str() {
+                None => {
+                    assert_eq!(q, json!({"mode":"request","request":request}));
+                    json!({"bound":true})
+                }
+                Some("verify-commit") => {
+                    if q["commit"] == "old" {
+                        json!("bt")
+                    } else {
+                        json!("ct")
+                    }
+                }
+                Some("check-branch-name") => Value::Null,
+                Some("shallow-boundaries") => json!([]),
+                Some("reachable-difference-count") => json!(0),
+                Some("registry-snapshot") => {
+                    json!({"effective_path":"config","originals":{"config":q["endpoint"]},
+                    "values":{"config":view["config"],"judges":view["judges"],"projects":view["projects"],
+                    "filemap":view["filemap"],"workflow":view["workflow"]}})
+                }
+                Some("observation") => {
+                    observations.push(observations.len());
+                    json!({"binding":"pair","processes":observations})
+                }
+                _ => panic!("{q}"),
+            },
+            "retained-artifacts-v1" => {
+                let op = q["operation"].as_str().unwrap();
+                if op == "resolve-original" {
+                    assert_eq!(q["original"]["path"], ".chrono-harness/state/report");
+                    json!(".chrono-harness/state/report")
+                } else {
+                    let path = q["path"].as_str().unwrap();
+                    assert!(matches!(
+                        path,
+                        ".chrono-harness/state/report" | ".chrono-harness/state/certificate"
+                    ));
+                    match op {
+                        "checked-path" => json!(root.join(path)),
+                        "retain-read" => Value::Null,
+                        _ => panic!("{q}"),
+                    }
+                }
+            }
+            "judge-evidence-v1" => match q["operation"].as_str().unwrap() {
+                "decode-json" => serde_json::from_str(q["text"].as_str().unwrap()).unwrap(),
+                "observe-record" => json!({"record":q["record"],"stdout_matches":true}),
+                "check-process" => {
+                    let outputs = &request["prior_results"][0]["outputs"];
+                    let checked =
+                        if q["process"] == outputs["tests"]["executed"][0]["receipt"]["process"] {
+                            "receipt"
+                        } else {
+                            assert_eq!(
+                                q["process"],
+                                outputs["execution_plan"]["tools"]["compiler"]["version"]
+                            );
+                            "tool"
+                        };
+                    let mut log = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("processes")
+                        .unwrap();
+                    writeln!(log, "{checked}").unwrap();
+                    Value::Null
+                }
+                "report-transport-bytes" => {
+                    if case == "oversize" {
+                        json!(65537)
+                    } else {
+                        q["metadata_bytes"].clone()
+                    }
+                }
+                "expand-record" => q["record"].clone(),
+                "validate-request" => {
+                    assert_eq!(q["request"], fixture["producer"]);
+                    Value::Null
+                }
+                "retained-judges" => {
+                    assert_eq!(q["request"], fixture["producer"]);
+                    assert_eq!(q["bindings"], view["judges"]["judges"]);
+                    assert_eq!(q["judge"], "workflow");
+                    assert_eq!(q["records"].as_array().unwrap().len(), 2);
+                    json!({"status":"pass","request":fixture["producer"]})
+                }
+                _ => panic!("{q}"),
+            },
+            _ => panic!("{operation}"),
+        };
+        println!("{}", json!({"Ok":result}));
+        io::stdout().flush().unwrap();
     }
 }
