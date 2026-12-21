@@ -188,9 +188,27 @@ fn replay_needs_confirmation_and_keeps_local_process_boundaries() {
     expect(policy::registration::admit_replay(true, Some(true)));
     expect(!policy::registration::admit_replay(true, None));
     expect(!policy::registration::admit_replay(true, Some(false)));
-    expect(policy::registration::splice_position(0, 0));
-    expect(policy::registration::splice_position(3, 3));
-    expect(!policy::registration::splice_position(4, 3));
+    expect(policy::splice_position(0, 0));
+    expect(policy::splice_position(3, 3));
+    expect(!policy::splice_position(4, 3));
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
+fn registration_batches_are_taken_last_first_at_the_original_limit() {
+    let mut pending = vec![(1usize, 10u8), (1usize, 11u8), (2usize, 12u8)];
+    let last = policy::next_splice(&mut pending, 2);
+    let second = policy::next_splice(&mut pending, 2);
+    let first = policy::next_splice(&mut pending, 2);
+    let exhausted = policy::next_splice(&mut pending, 2);
+    expect(last == Ok(Some((2usize, 12u8))));
+    expect(second == Ok(Some((1usize, 11u8))));
+    expect(first == Ok(Some((1usize, 10u8))));
+    expect(exhausted == Ok(None));
+    let mut shrunk = vec![(3usize, 20u8), (2usize, 21u8)];
+    let accepted = policy::next_splice(&mut shrunk, 2);
+    let rejected = policy::next_splice(&mut shrunk, 2);
+    expect(accepted == Ok(Some((2usize, 21u8))));
+    expect(rejected.is_err());
 }
 
 #[cfg(verus_keep_ghost)]
@@ -239,6 +257,11 @@ fn empty_collection_acknowledgement_and_complete_session_line_are_distinct() {
     if passed.is_err() || failed != Err(Some(2i32)) || signal != Err(None) { panic!(); }
     let empty = policy::projects::collection_acknowledged(&[]);
     let extra = policy::projects::collection_acknowledged(&[10u8]);
+    let ok = policy::projects::collection_result(Ok(Vec::new()));
+    let newline = policy::projects::collection_result(Ok(vec![10u8]));
+    let failed = policy::projects::collection_result(Err("query failed".to_string()));
+    assert(ok.is_ok() && newline.is_err());
+    assert(failed matches Err(e) && e@ == "query failed"@);
     let complete = policy::session::complete_reply(&[0u8, 10]);
     let partial = policy::session::complete_reply(&[10u8, 0]);
     let eof = policy::session::complete_reply(&[]);

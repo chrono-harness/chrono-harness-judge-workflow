@@ -32,11 +32,6 @@ pub fn view_result<T>(error: Option<T>, replay: bool, confirmed: Option<bool>)
     if admit_replay(replay, confirmed) { ViewResult::Accepted } else { ViewResult::MissingReplay }
 }
 
-pub fn splice_position(position: usize, final_local_count: usize) -> (valid: bool)
-    ensures valid == (position <= final_local_count),
-{
-    position <= final_local_count
-}
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -128,18 +123,15 @@ impl QueryFacts {
         Ok(())
     }
 
-    // verus-boundary fbcb7ab5c9161c8abf3b856cafbb098c735f957c4b4b9ea548ed5d1114b92273 Splice recorded external observations in reverse order into the runner array at checked splice_position offsets.
-    pub fn finish(self, reader: &facts::Reader) -> Result<Value, String> {
+    // verus-boundary 3111b0a3a1046954d7d7b48a3ff31cf9b211034f3410d88ffff9e87604ab8716 Insert batches returned by next_splice into the JSON process array using its original local count.
+    pub fn finish(mut self, reader: &facts::Reader) -> Result<Value, String> {
+        use crate::verified_evidence::next_splice;
         let mut observed = reader.observation()?;
         let processes = observed["processes"]
             .as_array_mut()
             .ok_or("E_GIT_FACTS: invalid workflow processes")?;
         let local_count = processes.len();
-        // Positions refer to the local reader before any external observations are inserted.
-        for (position, records) in self.0.into_iter().rev() {
-            if !splice_position(position, local_count) {
-                return Err("E_GIT_FACTS: workflow process history shrank".into());
-            }
+        while let Some((position, records)) = next_splice(&mut self.0, local_count)? {
             processes.splice(position..position, records);
         }
         Ok(observed)
