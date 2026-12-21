@@ -401,4 +401,167 @@ pub fn reachable_from_tip(difference: usize) -> (contains: bool)
     difference == 0
 }
 
+#[verifier::prophetic]
+pub open spec fn observed<Q>(q: &Q, commit: &str, tip: &str, found: bool) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    exists|n: usize| #[trigger] q.ensures((commit, tip), Ok(n)) && found == (n == 0)
+}
+
+fn contains<Q>(q: &Q, tip: &str, commit: &str) -> (out: Result<bool, String>)
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+    requires q.requires((commit, tip)),
+    ensures match out {
+        Ok(found) => observed(q, commit, tip, found),
+        Err(e) => q.ensures((commit, tip), Err(e)),
+    },
+{
+    match q(commit, tip) {
+        Ok(n) => Ok(reachable_from_tip(n)),
+        Err(e) => Err(e),
+    }
+}
+
+#[verifier::prophetic]
+pub open spec fn boundary_result<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, b: &str, out: Result<(), String>,
+) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    (out.is_err() && q.ensures((b, dev), Err(out->Err_0))) ||
+    exists|d: bool| #[trigger] observed(q, b, dev, d) && (
+        (out.is_err() && q.ensures((b, candidate), Err(out->Err_0))) ||
+        exists|c: bool| #[trigger] observed(q, b, candidate, c) && (
+            (out.is_err() && q.ensures((b, fork), Err(out->Err_0))) ||
+            exists|f: bool| #[trigger] observed(q, b, fork, f) &&
+                if (d || c) && !f {
+                    out.is_err() && out->Err_0@ == "E_HISTORY_MISSING: truncated ancestry beyond fork"@
+                } else { out.is_ok() }
+        )
+    )
+}
+
+fn check_boundary<Q>(q: &Q, dev: &str, candidate: &str, fork: &str, b: &str)
+    -> (out: Result<(), String>)
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+    requires q.requires((b, dev)), q.requires((b, candidate)), q.requires((b, fork)),
+    ensures boundary_result(q, dev, candidate, fork, b, out),
+        out.is_ok() ==> out == Ok::<(), String>(()),
+{
+    let d = contains(q, dev, b)?;
+    let c = contains(q, candidate, b)?;
+    let f = contains(q, fork, b)?;
+    if truncates_branch_history(d, c, f) {
+        Err("E_HISTORY_MISSING: truncated ancestry beyond fork".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+#[verifier::prophetic]
+pub open spec fn distance_result<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, tip: &str, out: Result<usize, String>,
+) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    (out.is_err() && q.ensures((fork, dev), Err(out->Err_0))) ||
+    exists|d: bool| #[trigger] observed(q, fork, dev, d) && (
+        (out.is_err() && q.ensures((fork, candidate), Err(out->Err_0))) ||
+        exists|c: bool| #[trigger] observed(q, fork, candidate, c) &&
+            if d && c { q.ensures((dev, tip), out) } else {
+                out.is_err() && out->Err_0@ == "E_BRANCH_CONTEXT: fork is not a common ancestor"@
+            }
+    )
+}
+
+fn count_from_common_fork<Q>(q: &Q, dev: &str, candidate: &str, fork: &str, tip: &str)
+    -> (out: Result<usize, String>)
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+    requires q.requires((fork, dev)), q.requires((fork, candidate)), q.requires((dev, tip)),
+    ensures distance_result(q, dev, candidate, fork, tip, out),
+{
+    if !fork_is_common(contains(q, dev, fork)?, contains(q, candidate, fork)?) {
+        return Err("E_BRANCH_CONTEXT: fork is not a common ancestor".to_string());
+    }
+    q(dev, tip)
+}
+
+#[verifier::prophetic]
+pub open spec fn checked_text<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, text: String, out: Result<(), String>,
+) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    exists|b: &str| b@ == text@ && #[trigger] boundary_result(q, dev, candidate, fork, b, out)
+}
+
+#[verifier::prophetic]
+pub open spec fn cleared<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, boundaries: &[String], end: int,
+) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    forall|i: int| 0 <= i < end ==>
+        checked_text(q, dev, candidate, fork, #[trigger] boundaries[i], Ok(()))
+}
+
+#[verifier::prophetic]
+pub open spec fn first_rejection<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, boundaries: &[String], e: String,
+) -> bool
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+{
+    exists|i: int| 0 <= i < boundaries.len() &&
+        #[trigger] cleared(q, dev, candidate, fork, boundaries, i) &&
+        checked_text(q, dev, candidate, fork, boundaries[i], Err(e))
+}
+
+/// A query supplies Git observations. Never count across an unresolved shallow boundary.
+pub fn checked_distance<Q>(
+    dev: &str, candidate: &str, origin: BranchHistoryOrigin, boundaries: &[String], q: &Q,
+) -> (out: Result<usize, String>)
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+    requires forall|a: &str, b: &str| #[trigger] q.requires((a, b)),
+    ensures ({
+        let (fork, tip) = match origin {
+            BranchHistoryOrigin::Worktree(f) => (f, f),
+            BranchHistoryOrigin::GitHubPublication(f) => (f, candidate),
+        };
+        (cleared(q, dev, candidate, fork, boundaries, boundaries.len() as int) &&
+            distance_result(q, dev, candidate, fork, tip, out)) ||
+        (out.is_err() && first_rejection(q, dev, candidate, fork, boundaries, out->Err_0))
+    }),
+{
+    let (fork, tip) = history_endpoints(origin, candidate);
+    walk_boundaries(q, dev, candidate, fork, boundaries)?;
+    count_from_common_fork(q, dev, candidate, fork, tip)
+}
+
+fn walk_boundaries<Q>(
+    q: &Q, dev: &str, candidate: &str, fork: &str, boundaries: &[String],
+) -> (out: Result<(), String>)
+    where Q: Fn(&str, &str) -> Result<usize, String>,
+    requires forall|a: &str, b: &str| #[trigger] q.requires((a, b)),
+    ensures match out {
+        Ok(()) => cleared(q, dev, candidate, fork, boundaries, boundaries.len() as int),
+        Err(e) => first_rejection(q, dev, candidate, fork, boundaries, e),
+    },
+{
+    let mut pos = 0;
+    while pos < boundaries.len()
+        invariant
+            pos <= boundaries.len(),
+            cleared(q, dev, candidate, fork, boundaries, pos as int),
+            forall|a: &str, b: &str| #[trigger] q.requires((a, b)),
+        decreases boundaries.len() - pos,
+    {
+        let b = boundaries[pos].as_str();
+        let result = check_boundary(q, dev, candidate, fork, b);
+        assert(checked_text(q, dev, candidate, fork, boundaries[pos as int], result));
+        result?;
+        pos += 1;
+    }
+    Ok(())
+}
+
 }

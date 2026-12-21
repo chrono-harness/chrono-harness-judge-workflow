@@ -462,6 +462,55 @@ fn published_branch_is_bound_to_the_pull_merge() {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn history_stops_at_the_first_failed_query_in_both_rounds() {
+    use chrono_judge_workflow::{BranchHistoryOrigin, history_distance};
+    let boundaries = ["first".to_owned(), "second".to_owned()];
+    for (origin, tip) in [
+        (BranchHistoryOrigin::Worktree("fork"), "fork"),
+        (BranchHistoryOrigin::GitHubPublication("fork"), "candidate"),
+    ] {
+        let expected = [
+            ("first", "dev"),
+            ("first", "candidate"),
+            ("first", "fork"),
+            ("second", "dev"),
+            ("second", "candidate"),
+            ("second", "fork"),
+            ("fork", "dev"),
+            ("fork", "candidate"),
+            ("dev", tip),
+        ];
+        for stop in 0..=expected.len() {
+            let mut index = 0;
+            let result = history_distance("dev", "candidate", origin, &boundaries, |request| {
+                let (include, exclude) = expected[index];
+                assert_eq!(
+                    request,
+                    serde_json::json!({
+                        "op": "reachable-difference-count", "include": include, "exclude": exclude,
+                    })
+                );
+                index += 1;
+                if index - 1 == stop {
+                    Err(format!("query {stop}"))
+                } else if index == expected.len() {
+                    Ok(7)
+                } else {
+                    Ok(0)
+                }
+            });
+            assert_eq!(index, (stop + 1).min(expected.len()));
+            if stop == expected.len() {
+                assert_eq!(result, Ok(7));
+            } else {
+                assert_eq!(result, Err(format!("query {stop}")));
+            }
+        }
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn branch_history_queries_compare_all_reachable_commits_on_the_registered_endpoints() {
     use chrono_judge_workflow::{BranchHistoryOrigin, history_distance};
     // dev merged two parents after fork, candidate follows the left parent.
