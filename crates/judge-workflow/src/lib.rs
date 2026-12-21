@@ -9,6 +9,28 @@ pub fn finish_result<T, E>(finish: Result<(), E>, verdict: Result<T, E>) -> (out
     match finish { Ok(()) => verdict, Err(e) => Err(e) }
 }
 
+/// Keep the facts even when closing the reader overrides the verdict.
+pub fn finish_reader<R, V, T, E, Read, Close>(
+    reader: R, bound: bool, verdict: Result<V, E>, read: Read, close: Close,
+) -> (out: (Option<T>, Result<V, E>))
+    where Read: FnOnce(&R) -> Result<T, E>, Close: FnOnce(R) -> Result<(), E>,
+    requires bound ==> read.requires((&reader,)), close.requires((reader,)),
+    ensures
+        (bound && out.0.is_none() && out.1.is_err() && read.ensures((&reader,), Err(out.1->Err_0))) ||
+        ((if bound { out.0.is_some() && read.ensures((&reader,), Ok(out.0.unwrap())) }
+            else { out.0.is_none() }) &&
+            exists|status: Result<(), E>| #[trigger] close.ensures((reader,), status) &&
+                out.1 == match status { Ok(()) => verdict, Err(e) => Err(e) }),
+{
+    let facts = if bound {
+        match read(&reader) {
+            Ok(value) => Some(value),
+            Err(e) => return (None, Err(e)),
+        }
+    } else { None };
+    (facts, finish_result(close(reader), verdict))
+}
+
 pub fn refresh_clock(push: bool, available: bool) -> (refresh: bool)
     ensures refresh == (!push && available),
 {
@@ -93,7 +115,7 @@ use crate::wire::{Request, Status};
 use serde_json::{Value, json as value};
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary effbdca625074edaeaaa5dab32eb9de140766122e05ad35b3f8884451ea8c452 Connect the JSON streams and runner sessions to admitted_request, finish_result and classify_error.
+// verus-boundary 33e95aace6f087385c75a511a3c28706a8bd618edec0e55e671c9bd18d014748 Connect native streams and the reader to admitted_request, finish_reader, finish_result and classify_error.
 pub fn evaluate_original(
     input: impl std::io::Read,
     mut output: impl std::io::Write,
@@ -113,10 +135,17 @@ pub fn evaluate_original(
         let reader = facts::Reader::for_request(accepted)?;
         let mut queries = registration::QueryFacts::default();
         let result = evaluate(accepted, &reader, &mut queries);
-        if reader.bound {
-            outputs.insert("git_facts".into(), queries.finish(&reader)?);
+        let bound = reader.bound;
+        let (facts, result) = finish_reader(
+            reader,
+            bound,
+            result,
+            |r| queries.finish(r),
+            facts::Reader::finish,
+        );
+        if let Some(value) = facts {
+            outputs.insert("git_facts".into(), value);
         }
-        reader.finish()?;
         result
     };
     let result = run();
