@@ -163,6 +163,47 @@ fn bind_provider(report: &mut Value) {
 
 #[cfg(not(verus_keep_ghost))]
 #[test]
+fn target_selection_reads_only_one_unambiguous_provider() {
+    use chrono_judge_workflow::registered_target;
+    let workflow = json!({"target_branch":"dev","integration_prefix":"integration-"});
+    let report = json!({"event":"push"});
+    let push = json!({"ref":"refs/heads/integration-tests"});
+    let invalid = "E_BRANCH_CONTEXT: unregistered native integration target";
+    let forbidden = |_: &str| panic!("unexpected provider read");
+    let primary = json!({"ref":"refs/heads/dev"});
+    assert_eq!(
+        registered_target(&workflow, &Value::Null, &report, &primary, false, forbidden),
+        Ok("dev")
+    );
+    let config = |args: Value| {
+        json!({"canonical_check":{"inputs":{"ci":{
+            "operation":"prepare.check.ci","tool":"chrono-ci","argv":args
+        }}}})
+    };
+    for args in [
+        json!(["check-inputs", "--config"]),
+        json!(["check-inputs", "--config", false]),
+        json!(["check-inputs", "--config", "path", "--config", "other"]),
+        json!(["check-inputs", "--other", "path"]),
+        json!(["detect", "--config", "path"]),
+    ] {
+        assert_eq!(
+            registered_target(&workflow, &config(args), &report, &push, true, forbidden),
+            Err(invalid.into())
+        );
+    }
+    let good = config(json!(["check-inputs", "--config", "path", "--other"]));
+    assert_eq!(
+        registered_target(&workflow, &good, &report, &push, true, |path| {
+            assert_eq!(path, "path");
+            Err("missing provider".into())
+        }),
+        Err("missing provider".into())
+    );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
 fn native_target_requires_the_exact_event_list_and_both_original_digests() {
     for (event, other) in [
         ("push", "integration-pr"),
