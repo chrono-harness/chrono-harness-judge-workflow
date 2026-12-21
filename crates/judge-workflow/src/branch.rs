@@ -380,7 +380,7 @@ fn same_native_run(run: &Value, detection: &Value) -> bool {
 
 /// Select a target from the original event and the provider used by both CI stages.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 1c0652d6a753754707fa91a7b914d5ede73b8d96b466c8dc1966d858f71ceb05 Extract event-specific declarations and fixed provider bytes for integration_target.
+// verus-boundary 692f002198b73555f2d13b1994221804f8172af133b9032ed3c61b25386c56c4 Decode event refs and provider arguments, read the fixed bytes and supply membership and digests to the target policy.
 pub fn registered_target<'a>(
     workflow: &'a Value,
     config: &Value,
@@ -391,55 +391,50 @@ pub fn registered_target<'a>(
 ) -> Result<&'a str, String> {
     let primary = text(workflow, "target_branch")?;
     let invalid = "E_BRANCH_CONTEXT: unregistered native integration target";
-    let (target, key) = match report["event"].as_str() {
-        Some("pull_request") => (
-            text(&payload["pull_request"]["base"], "ref")?,
-            "pull_request_branches",
-        ),
-        Some("push") => (
-            text(payload, "ref")?
-                .strip_prefix("refs/heads/")
-                .ok_or(invalid)?,
-            "push_branches",
-        ),
-        _ => return Err(invalid.into()),
-    };
-    if target == primary {
-        return Ok(primary);
-    }
-    let prefix = text(workflow, "integration_prefix")?;
-    let suffix = required_text(target.strip_prefix(prefix)).is_some();
-    let ci = &config["canonical_check"]["inputs"]["ci"];
-    let argv = ci["argv"].as_array().ok_or(invalid)?;
-    if !bound
-        || !suffix
-        || ci["operation"] != "prepare.check.ci"
-        || ci["tool"] != "chrono-ci"
-        || argv.first().and_then(Value::as_str) != Some("check-inputs")
-        || argv.get(1).and_then(Value::as_str) != Some("--config")
-        || argv.iter().skip(3).any(|v| v == "--config")
-    {
-        return Err(invalid.into());
-    }
-    let path = argv.get(2).and_then(Value::as_str).ok_or(invalid)?;
-    let (bytes, provider) = read(path)?;
-    let collection = &provider["collection"];
-    let listed = provider["schema"] == "chrono-github-units/v2"
-        && collection["schema"] == "chrono-github-ci/v4"
-        && collection[key]
-            .as_array()
-            .is_some_and(|branches| branches.iter().any(|v| v == target));
-    if !verified_branch::integration_target(
-        bound,
-        suffix,
-        listed,
-        &crate::wire::sha256(&bytes),
-        report["provider_sha256"].as_str(),
-        report["detection"]["provider_sha256"].as_str(),
-    ) {
-        return Err(invalid.into());
-    }
-    Ok(target)
+    let push = required_text(payload["ref"].as_str());
+    let (target, key) = verified_branch::target_event(
+        report["event"].as_str(),
+        required_text(payload["pull_request"]["base"]["ref"].as_str()),
+        push,
+        push.and_then(|r| r.strip_prefix("refs/heads/")),
+    )?;
+    verified_branch::select_target(primary, target, || {
+        let prefix = text(workflow, "integration_prefix")?;
+        let suffix = required_text(target.strip_prefix(prefix)).is_some();
+        let ci = &config["canonical_check"]["inputs"]["ci"];
+        let argv = ci["argv"].as_array().ok_or(invalid)?;
+        let path = verified_branch::provider_input(
+            bound,
+            suffix,
+            ci["operation"].as_str(),
+            ci["tool"].as_str(),
+            argv.first().and_then(Value::as_str),
+            argv.get(1).and_then(Value::as_str),
+            argv.get(2).and_then(Value::as_str),
+            argv.iter().skip(3).any(|v| v == "--config"),
+        )
+        .ok_or(invalid)?;
+        let (bytes, provider) = read(path)?;
+        let collection = &provider["collection"];
+        let listed = verified_branch::provider_lists(
+            provider["schema"].as_str(),
+            collection["schema"].as_str(),
+            collection[key]
+                .as_array()
+                .is_some_and(|branches| branches.iter().any(|v| v == target)),
+        );
+        if !verified_branch::integration_target(
+            bound,
+            suffix,
+            listed,
+            &crate::wire::sha256(&bytes),
+            report["provider_sha256"].as_str(),
+            report["detection"]["provider_sha256"].as_str(),
+        ) {
+            return Err(invalid.into());
+        }
+        Ok(())
+    })
 }
 
 #[cfg(not(verus_keep_ghost))]

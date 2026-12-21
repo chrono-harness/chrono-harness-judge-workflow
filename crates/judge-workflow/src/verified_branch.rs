@@ -137,6 +137,69 @@ pub fn replay_matches(same_event: bool, same_source: bool) -> (ok: bool)
     same_event && same_source
 }
 
+pub fn target_event<'a>(
+    event: Option<&str>, pull: Option<&'a str>, push: Option<&str>, branch: Option<&'a str>,
+) -> (out: Result<(&'a str, &'static str), &'static str>)
+    ensures out == if same_field(event, "pull_request") {
+        if pull.is_some() { Ok((pull.unwrap(), "pull_request_branches")) }
+        else { Err("E_BRANCH_CONTEXT: missing ref") }
+    } else if same_field(event, "push") && push.is_none() {
+        Err("E_BRANCH_CONTEXT: missing ref")
+    } else if same_field(event, "push") && branch.is_some() {
+        Ok((branch.unwrap(), "push_branches"))
+    } else { Err("E_BRANCH_CONTEXT: unregistered native integration target") },
+{
+    if context_field_matches(event, "pull_request") {
+        return match pull {
+            Some(target) => Ok((target, "pull_request_branches")),
+            None => Err("E_BRANCH_CONTEXT: missing ref"),
+        };
+    }
+    if context_field_matches(event, "push") {
+        if push.is_none() { return Err("E_BRANCH_CONTEXT: missing ref"); }
+        if let Some(name) = branch { return Ok((name, "push_branches")); }
+    }
+    Err("E_BRANCH_CONTEXT: unregistered native integration target")
+}
+
+pub fn select_target<'a, F>(primary: &'a str, target: &'a str, secondary: F)
+    -> (out: Result<&'a str, String>)
+    where F: FnOnce() -> Result<(), String>,
+    requires target@ != primary@ ==> secondary.requires(()),
+    ensures if target@ == primary@ { out == Ok(primary) } else {
+        match out {
+            Ok(t) => t == target && exists|v: ()| #[trigger] secondary.ensures((), Ok(v)),
+            Err(e) => secondary.ensures((), Err(e)),
+        }
+    },
+{
+    if target == primary { return Ok(primary); }
+    secondary()?;
+    Ok(target)
+}
+
+pub fn provider_input<'a>(
+    bound: bool, suffix: bool, operation: Option<&str>, tool: Option<&str>,
+    command: Option<&str>, option: Option<&str>, path: Option<&'a str>, repeated: bool,
+) -> (out: Option<&'a str>)
+    ensures out == if bound && suffix && same_field(operation, "prepare.check.ci")
+        && same_field(tool, "chrono-ci") && same_field(command, "check-inputs")
+        && same_field(option, "--config") && !repeated { path } else { None },
+{
+    if bound && suffix && context_field_matches(operation, "prepare.check.ci")
+        && context_field_matches(tool, "chrono-ci") && context_field_matches(command, "check-inputs")
+        && context_field_matches(option, "--config") && !repeated { path } else { None }
+}
+
+pub fn provider_lists(schema: Option<&str>, collection: Option<&str>, member: bool)
+    -> (listed: bool)
+    ensures listed == (same_field(schema, "chrono-github-units/v2")
+        && same_field(collection, "chrono-github-ci/v4") && member),
+{
+    context_field_matches(schema, "chrono-github-units/v2")
+        && context_field_matches(collection, "chrono-github-ci/v4") && member
+}
+
 /// Secondary targets require both the candidate's fixed provider and its detector.
 pub fn integration_target(bound: bool, suffix: bool, listed: bool, provider: &str,
     observed: Option<&str>, detected: Option<&str>) -> (ok: bool)
