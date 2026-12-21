@@ -45,7 +45,7 @@ pub fn admit_context(
 pub fn ordered_admission(birth: i128, admission: i128, landing: i128) -> (valid: bool)
     ensures valid == (birth <= admission && admission <= landing),
 {
-    birth <= admission && admission <= landing
+    birth < admission && admission <= landing
 }
 
 pub enum ObservationFailure { Stale, Invalid }
