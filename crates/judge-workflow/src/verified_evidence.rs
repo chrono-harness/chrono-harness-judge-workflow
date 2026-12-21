@@ -38,6 +38,37 @@ pub mod session;
 
 verus! {
 
+pub fn decode_reply<T, E, D, I>(line: &[u8], complete: bool, decode: D, incomplete: I)
+    -> (out: Result<T, E>)
+    where D: FnOnce(&[u8]) -> Result<T, E>, I: FnOnce() -> E,
+    requires complete ==> decode.requires((line,)), !complete ==> incomplete.requires(()),
+    ensures if complete { decode.ensures((line,), out) }
+        else { out.is_err() && incomplete.ensures((), out->Err_0) },
+{
+    if complete { decode(line) } else { Err(incomplete()) }
+}
+
+/// An unopened connection or failed open has no child to close.
+pub fn close_opened<C, E, F>(connection: Option<Result<C, E>>, close: F) -> (out: Result<(), E>)
+    where F: FnOnce(C) -> Result<(), E>,
+    requires match connection { Some(Ok(c)) => close.requires((c,)), _ => true },
+    ensures match connection { Some(Ok(c)) => close.ensures((c,), out), _ => out == Ok(()) },
+{
+    match connection { Some(Ok(c)) => close(c), _ => Ok(()) }
+}
+
+pub fn close_in_order<E, F>(evidence: Result<(), E>, artifacts: F) -> (out: Result<(), E>)
+    where F: FnOnce() -> Result<(), E>,
+    requires evidence.is_ok() ==> artifacts.requires(()),
+    ensures match evidence {
+        Err(e) => out == Err(e),
+        Ok(()) => artifacts.ensures((), out),
+    },
+{
+    evidence?;
+    artifacts()
+}
+
 pub fn admit_impact(schema: Option<&str>, delta_matches: bool, selection: Option<&str>)
     -> (admitted: bool)
     ensures admitted == (schema.is_some() && schema.unwrap()@ == "chrono-filemap-impact/v6"@

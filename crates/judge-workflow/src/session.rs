@@ -58,7 +58,7 @@ impl Connection {
             operation,
         })
     }
-    // verus-boundary 73a075d074994f05ddbc88a09ea010898e23360ff5646d484f2caa136c71b3f9 Frame a JSON request on the child pipe and decode one response after complete_reply.
+    // verus-boundary b9cfbe226eba9ddce73ca58fce5c0f93c30e3273502c81458deb01151990961e Frame the request, read one line and supply the native JSON decoder to decode_reply.
     pub fn call<T: DeserializeOwned>(&self, request: &impl Serialize) -> Result<T, String> {
         let mut pipes = self.pipes.borrow_mut();
         let input = pipes.input.as_mut().ok_or("runner session closed")?;
@@ -72,13 +72,14 @@ impl Connection {
             .output
             .read_until(b'\n', &mut line)
             .map_err(|e| e.to_string())?;
-        if !complete_reply(&line) {
-            return Err(format!(
-                "chrono-harness {}: incomplete reply",
-                self.operation
-            ));
-        }
-        serde_json::from_slice::<Result<T, String>>(&line).map_err(|e| e.to_string())?
+        crate::verified_evidence::decode_reply(
+            &line,
+            complete_reply(&line),
+            |bytes| {
+                serde_json::from_slice::<Result<T, String>>(bytes).map_err(|e| e.to_string())?
+            },
+            || format!("chrono-harness {}: incomplete reply", self.operation),
+        )
     }
     // verus-boundary 743fef8f0ad3bce259e70e1db262070872ebe3b41d85f01282d704878b249e51 Close stdin and pass the OS exit status to successful_exit for the result.
     pub fn finish(self) -> Result<(), String> {
