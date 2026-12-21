@@ -9,6 +9,19 @@ pub fn collection_acknowledged(bytes: &[u8]) -> (ok: bool)
 {
     bytes.is_empty()
 }
+
+pub fn collection_result(reply: Result<Vec<u8>, String>) -> (out: Result<(), String>)
+    ensures match reply {
+        Err(e) => out == Err(e),
+        Ok(bytes) => if bytes@.len() == 0 { out == Ok(()) } else {
+            out matches Err(message) && message@ == "unexpected check-collection-v1 response"@
+        },
+    },
+{
+    let bytes = reply?;
+    if collection_acknowledged(&bytes) { Ok(()) }
+    else { Err("unexpected check-collection-v1 response".to_string()) }
+}
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -96,7 +109,7 @@ pub fn read(req: &Request, registry: &Registry, raw: &Value) -> Result<ProjectEv
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary ba160c68a39bb2afeb73592046d2e87dd2358e765c65ff399e5b3d36bab570c0 Encode the collection request and check the response bytes with collection_acknowledged.
+// verus-boundary 8f5d7d86370f59a94fe6243e6081f43019d9ae6737f2f2c2ee0ae994d8316944 Encode the collection request and pass the complete query result to collection_result.
 pub fn check_collection(
     req: &Request,
     registry: &Registry,
@@ -106,10 +119,11 @@ pub fn check_collection(
     retained: Option<Value>,
 ) -> Result<(), String> {
     let input = json!({"request":req,"effective_inputs":effective,"plan":plan,"results":results.wire,"retained":retained});
-    let output = invoke(req, registry, "projects", "check-collection-v1", &input)?;
-    if collection_acknowledged(&output) {
-        Ok(())
-    } else {
-        Err("unexpected check-collection-v1 response".into())
-    }
+    collection_result(invoke(
+        req,
+        registry,
+        "projects",
+        "check-collection-v1",
+        &input,
+    ))
 }

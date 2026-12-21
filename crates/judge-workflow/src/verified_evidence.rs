@@ -178,6 +178,35 @@ pub fn registration_processes<T>(
     }
 }
 
+pub fn splice_position(position: usize, final_local_count: usize) -> (valid: bool)
+    ensures valid == (position <= final_local_count),
+{
+    position <= final_local_count
+}
+
+/// Positions refer to the original local history. Take the newest batch first
+/// so equal positions preserve the order in which the batches arrived.
+pub fn next_splice<T>(pending: &mut Vec<(usize, T)>, local_count: usize)
+    -> (out: Result<Option<(usize, T)>, &'static str>)
+    ensures
+        final(pending)@ == if old(pending)@.len() == 0 {
+            old(pending)@
+        } else { old(pending)@.drop_last() },
+        out == if old(pending)@.len() == 0 {
+            Ok(None)
+        } else if old(pending)@.last().0 <= local_count {
+            Ok(Some(old(pending)@.last()))
+        } else { Err("E_GIT_FACTS: workflow process history shrank") },
+{
+    match pending.pop() {
+        None => Ok(None),
+        Some((position, records)) => {
+            if splice_position(position, local_count) { Ok(Some((position, records))) }
+            else { Err("E_GIT_FACTS: workflow process history shrank") }
+        },
+    }
+}
+
 /// Preserve the selected identity on either outcome. The caller reads and
 /// hashes only this entry, so a rejected entry cannot fall through to another.
 pub fn bind_digest<T>(selected: T, actual: &str, expected: &str) -> (result: Result<T, T>)
