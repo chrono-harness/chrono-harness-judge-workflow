@@ -4,6 +4,10 @@
 #[path = "../../judge-workflow/src/verified_transition.rs"]
 mod policy;
 
+#[cfg(verus_keep_ghost)]
+#[path = "retirement_report.rs"]
+mod retirement;
+
 use policy::{ConversionFacts, MigrationError, MigrationFacts, RetirementError};
 #[cfg(not(verus_keep_ghost))]
 use vstd::prelude::verus;
