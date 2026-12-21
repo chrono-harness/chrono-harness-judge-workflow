@@ -79,6 +79,73 @@ pub fn detection_bound(schema: Option<&str>, detector: Option<&str>, initial: Op
         && digest && base && candidate
 }
 
+pub open spec fn paired_text(pair: (Option<&str>, Option<&str>)) -> bool {
+    pair.0.is_some() && pair.0.unwrap()@.len() > 0 && same_field(pair.1, pair.0.unwrap())
+}
+
+/// The identity has to agree on every field, including the final one.
+pub fn matching_fields(pairs: &[(Option<&str>, Option<&str>)]) -> (ok: bool)
+    ensures ok == (forall|i: int| 0 <= i < pairs.len() ==> paired_text(#[trigger] pairs[i])),
+{
+    let mut i = 0;
+    while i < pairs.len()
+        invariant i <= pairs.len(),
+            forall|k: int| 0 <= k < i ==> paired_text(#[trigger] pairs[k]),
+        decreases pairs.len() - i,
+    {
+        let (first, second) = pairs[i];
+        if !required_field_matches(first, second) { return false; }
+        i += 1;
+    }
+    true
+}
+
+pub fn detection_identity(
+    bound: bool, fields: &[(Option<&str>, Option<&str>); 7], same_run: bool,
+) -> (ok: bool)
+    ensures ok == (bound && same_run &&
+        forall|i: int| 0 <= i < 7 ==> paired_text(#[trigger] fields[i])),
+{
+    bound && matching_fields(fields) && same_run
+}
+
+pub struct PublicationIdentity<'a> {
+    pub observed: bool,
+    pub kind: Option<&'a str>,
+    pub fields: [(Option<&'a str>, Option<&'a str>); 4],
+    pub source_ref: bool,
+    pub target_ref: bool,
+    pub activity: bool,
+    pub started: bool,
+    pub source_head: bool,
+    pub repository: Option<&'a str>,
+    pub first: Option<&'a str>,
+    pub target: Option<&'a str>,
+}
+
+pub fn publication_identity(p: PublicationIdentity) -> (ok: bool)
+    ensures ok == (p.observed && same_field(p.kind, "integration") &&
+        (forall|i: int| 0 <= i < 4 ==> paired_text(#[trigger] p.fields[i])) &&
+        p.source_ref && p.target_ref && p.activity && p.started && p.source_head &&
+        p.repository.is_some() && p.repository.unwrap()@.len() > 0 &&
+        p.first.is_some() && p.first.unwrap()@.len() > 0 &&
+        p.target.is_some() && p.target.unwrap()@.len() > 0),
+{
+    p.observed && context_field_matches(p.kind, "integration") && matching_fields(&p.fields)
+        && p.source_ref && p.target_ref && p.activity && p.started && p.source_head
+        && required_field_matches(p.repository, p.repository)
+        && required_field_matches(p.first, p.first)
+        && required_field_matches(p.target, p.target)
+}
+
+pub fn merge_parents(parents: &[String]) -> (out: Option<(&String, &String)>)
+    ensures out == if parents.len() == 2 {
+        Some((&parents[0], &parents[1]))
+    } else { None },
+{
+    if parents.len() == 2 { Some((&parents[0], &parents[1])) } else { None }
+}
+
 pub fn publication_target(same_ref: bool, same_repo: bool, published: Option<u64>,
     target: Option<u64>) -> (ok: bool)
     ensures ok == (!(same_ref && same_repo) && published.is_some() && published.unwrap() > 0
