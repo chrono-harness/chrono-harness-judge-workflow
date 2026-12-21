@@ -348,7 +348,7 @@ pub fn inputs(
     Ok(e)
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 4a644b5943e3216cf971e46a9e8f2d478603883c567445aa25c18a6f0d11f200 Project route context and JSON executable facts through complete_predecessors, executable_matches, declaration and admit_method.
+// verus-boundary 66f60927517495c54e9af3c2fff3e9fed8f46893b71cab280f0b01de1ba69529 Supply JSON identities and responses to unique_record and check_predecessors, plus route, executable and method observations to the binding checks.
 pub fn binding(
     req: &Request,
     r: &Registry,
@@ -448,14 +448,16 @@ pub fn binding(
     ) {
         return Err("E_WORKFLOW_EVIDENCE: workflow must follow all configured judges".into());
     }
-    for p in &req.prior_results {
-        let index =
-            verified_certificate::unique_record(records.len(), |i| records[i]["id"] == p.judge_id)
-                .ok_or("E_WORKFLOW_EVIDENCE: predecessor not observed")?;
-        if records[index]["response"] != serde_json::to_value(p).unwrap() {
-            return Err("E_WORKFLOW_EVIDENCE: predecessor differs".into());
-        }
-    }
+    verified_certificate::check_predecessors(
+        req.prior_results.len(),
+        |i| {
+            verified_certificate::unique_record(records.len(), |row| {
+                records[row]["id"] == req.prior_results[i].judge_id
+            })
+        },
+        |i, row| records[row]["response"] == serde_json::to_value(&req.prior_results[i]).unwrap(),
+    )
+    .map_err(|(_, message)| message)?;
     let myself = std::env::current_exe().map_err(|e| e.to_string())?;
     let index = verified_certificate::unique_record(configured.len(), |i| {
         configured[i]["id"] == req.judge_id

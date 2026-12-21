@@ -139,6 +139,67 @@ pub fn unique_record<F: Fn(usize) -> bool>(count: usize, matches: F) -> (result:
     found
 }
 
+#[verifier::prophetic]
+pub open spec fn prior_matches<F: Fn(usize) -> Option<usize>, G: Fn(usize, usize) -> bool>(
+    find: F, equal: G, i: usize,
+) -> bool {
+    exists|row: usize| #[trigger] find.ensures((i,), Some(row)) && equal.ensures((i, row), true)
+}
+
+#[verifier::prophetic]
+pub open spec fn prior_failure<F: Fn(usize) -> Option<usize>, G: Fn(usize, usize) -> bool>(
+    find: F, equal: G, count: usize, i: usize, message: &str,
+) -> bool {
+    &&& i < count
+    &&& forall|j: usize| j < i ==> #[trigger] prior_matches(find, equal, j)
+    &&& (message == "E_WORKFLOW_EVIDENCE: predecessor not observed" && find.ensures((i,), None))
+        || (message == "E_WORKFLOW_EVIDENCE: predecessor differs"
+            && exists|row: usize| #[trigger] find.ensures((i,), Some(row))
+                && equal.ensures((i, row), false))
+}
+
+/// Lookup precedes comparison and the first inconsistent predecessor stops replay.
+pub fn check_predecessors<F: Fn(usize) -> Option<usize>, G: Fn(usize, usize) -> bool>(
+    count: usize, find: F, equal: G,
+) -> (out: Result<(), (usize, &'static str)>)
+    requires
+        forall|i: usize| i < count ==> find.requires((i,)),
+        forall|i: usize, row: usize| i < count && find.ensures((i,), Some(row))
+            ==> equal.requires((i, row)),
+    ensures match out {
+        Ok(()) => forall|i: usize| i < count ==> #[trigger] prior_matches(find, equal, i),
+        Err((i, message)) => prior_failure(find, equal, count, i, message),
+    },
+{
+    let mut i = 0usize;
+    while i < count
+        invariant
+            i <= count,
+            forall|k: usize| k < count ==> find.requires((k,)),
+            forall|k: usize, r: usize| k < count && find.ensures((k,), Some(r))
+                ==> equal.requires((k, r)),
+            forall|j: usize| j < i ==> #[trigger] prior_matches(find, equal, j),
+        decreases count - i,
+    {
+        let row = match find(i) {
+            Some(row) => row,
+            None => {
+                let message = "E_WORKFLOW_EVIDENCE: predecessor not observed";
+                assert(prior_failure(find, equal, count, i, message));
+                return Err((i, message));
+            },
+        };
+        if !equal(i, row) {
+            let message = "E_WORKFLOW_EVIDENCE: predecessor differs";
+            assert(prior_failure(find, equal, count, i, message));
+            return Err((i, message));
+        }
+        assert(prior_matches(find, equal, i));
+        i += 1;
+    }
+    Ok(())
+}
+
 /// Bind the fields from the selected row to the retained producer and certificate.
 pub fn producer_claim(request_matches: bool, mode: Option<&str>, claim: Option<&str>, digest: &str)
     -> (admitted: bool)
