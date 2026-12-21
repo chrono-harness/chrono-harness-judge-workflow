@@ -54,6 +54,45 @@ fn version_reports_a_broken_stdout_pipe() {
     );
 }
 
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn git_facts_survive_close_errors_and_failed_reads_stop_before_close() {
+    use chrono_judge_workflow::finish_reader;
+    for bound in [false, true] {
+        for verdict in [Ok(7), Err("verdict")] {
+            for read in [Ok(11), Err("facts")] {
+                for close in [Ok(()), Err("close")] {
+                    let mut collected = false;
+                    let mut finished = false;
+                    let result = finish_reader(
+                        42,
+                        bound,
+                        verdict,
+                        |reader| {
+                            assert_eq!(*reader, 42);
+                            collected = true;
+                            read
+                        },
+                        |reader| {
+                            assert_eq!(reader, 42);
+                            finished = true;
+                            close
+                        },
+                    );
+                    assert_eq!(collected, bound);
+                    if bound && read.is_err() {
+                        assert!(!finished);
+                        assert_eq!(result, (None, Err("facts")));
+                    } else {
+                        assert!(finished);
+                        assert_eq!(result, (bound.then_some(11), close.and(verdict)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 verus! {
 #[cfg(verus_keep_ghost)]
 fn failed_finish_overrides_the_verdict_and_push_uses_no_new_clock() {
