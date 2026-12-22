@@ -745,7 +745,15 @@ mod delivery {
             } else {
                 assert_eq!(response["status"], "pass", "{case}: {response} {queries}");
                 assert_eq!(messages, &json!([]));
-                assert_eq!(outputs["workflow"]["input_completeness_proven"], false);
+                if fixture["request"]["scope"]["kind"] == "unit" {
+                    assert!(
+                        outputs["workflow"]
+                            .get("input_completeness_proven")
+                            .is_none()
+                    );
+                } else {
+                    assert_eq!(outputs["workflow"]["input_completeness_proven"], false);
+                }
             }
             (outputs.clone(), queries.lines().map(String::from).collect())
         }
@@ -828,6 +836,61 @@ mod delivery {
                 assert_eq!(out["git_facts"], delivered["git_facts"]);
             }
         }
+        // The digest in the delivery verdict names the retained bytes, while
+        // the binding checks operate on the expanded reply.
+        let mut scoped = delivery.clone();
+        scoped["metadata"] =
+            json!({"report_encoding":"chrono-scoped-report/v1","candidate":"producer"});
+        scoped["expanded"] = report.clone();
+        let metadata = scoped["metadata"].to_string();
+        fs::write(host.root.join(REPORT), &metadata).unwrap();
+        let prefix = online.len() + 2;
+        let mut expected = calls.clone();
+        expected.splice(prefix..prefix, ["transport", "expand"]);
+        let (actual, log) = host.run("scoped", &scoped, None);
+        assert_eq!(log, expected);
+        let mut wanted = delivered.clone();
+        wanted["workflow"]["integration"]["producer_report_sha256"] =
+            json!(hash(metadata.as_bytes()));
+        assert_eq!(actual, wanted);
+
+        for (case, reason, expanded) in [
+            (
+                "oversize",
+                "collected producer metadata and original streams exceed registered bound",
+                false,
+            ),
+            ("expand-error", "missing original stream", true),
+            (
+                "wrong-tree",
+                "producer runner did not finalize a matching successful report",
+                true,
+            ),
+            (
+                "unknown-encoding",
+                "unsupported producer report encoding",
+                false,
+            ),
+        ] {
+            let mut bad = scoped.clone();
+            if case == "wrong-tree" {
+                bad["expanded"]["candidate_tree"] = json!("foreign");
+            }
+            if case == "unknown-encoding" {
+                bad["metadata"]["report_encoding"] = Value::Null;
+            }
+            fs::write(host.root.join(REPORT), bad["metadata"].to_string()).unwrap();
+            let (_, log) = host.run(
+                case,
+                &bad,
+                Some(&format!("E_INTEGRATION_MISMATCH: {reason}")),
+            );
+            assert_eq!(
+                log,
+                expected[..prefix + 1 + usize::from(expanded)],
+                "{case}"
+            );
+        }
         fs::write(host.root.join(CERT), b"substituted").unwrap();
         let (_, trace) = host.run(
             "substitution",
@@ -835,6 +898,239 @@ mod delivery {
             Some("E_INTEGRATION_MISMATCH: certificate byte digest differs"),
         );
         assert_eq!(trace, online);
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    fn replace_outputs(fixture: &mut Value, update: impl FnOnce(&mut Value)) {
+        let prior = &mut fixture["request"]["prior_results"][0];
+        update(&mut prior["outputs"]);
+        fixture["request"]["observations"]["judges"][0]["response"] = prior.clone();
+    }
+
+    #[test]
+    fn unit_contribution_uses_the_first_global_selection_and_never_certifies() {
+        let host = Host::new("unit");
+        let mut unit = host.fixture("unit", false, None);
+        unit["request"]["scope"] = json!({"kind":"unit","unit":"left"});
+        unit["request"]["observations"]["execution_units"] =
+            json!({"units":{"left":["test:a"],"right":["test:b"]}});
+        // A unit returns before global transitions or certificate validation.
+        unit["view"]["changes"] = Value::Null;
+        replace_outputs(&mut unit, |out| {
+            out["global_selected"] = json!(["test:b", "test:a"]);
+            out["impact"]["tests"] = json!(["test:a"]);
+            out["execution_plan"]["selected"] = json!({"test:a":["verify"]});
+            out["tests"]["scope"] = json!("unit:left");
+            out["tests"]["selected"] = json!(["test:a"]);
+            out["tests"]["tests"] = json!({"test:a":"passed"});
+        });
+        let queries = [
+            "workflow-views-v1",
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "plan-context-v1",
+            "required-units",
+        ];
+        let (outputs, trace) = host.run("unit", &unit, None);
+        assert_eq!(trace, queries);
+        let v = &outputs["workflow"];
+        assert_eq!(v["mode"], "contribution");
+        assert_eq!(v["unit"], "left");
+        assert_eq!(v["completion"], "pending collection");
+        assert_eq!(v["integration_required"], true);
+        assert_eq!(v["integration"], Value::Null);
+        assert_eq!(v["global_selected"], json!(["test:b", "test:a"]));
+        assert_eq!(v["selected"], json!({"test:a":["verify"]}));
+        assert_eq!(v["required_units"], json!(["left", "right"]));
+        assert_eq!(v["binding"]["required_tests"]["selected"], v["selected"]);
+        assert!(v.get("transitions").is_none());
+        let (_, trace) = host.run(
+            "unit-error",
+            &unit,
+            Some("E_WORKFLOW_INPUT: execution units: missing registered test"),
+        );
+        assert_eq!(trace, queries);
+        let mut bad = unit.clone();
+        replace_outputs(&mut bad, |out| out["tests"]["scope"] = json!("unit:right"));
+        let (_, trace) = host.run(
+            "scope",
+            &bad,
+            Some("E_WORKFLOW_EVIDENCE: contribution identity"),
+        );
+        assert_eq!(trace, queries[..2]);
+        replace_outputs(&mut unit, |out| {
+            out.as_object_mut().unwrap().remove("global_selected");
+        });
+        let (out, trace) = host.run("fallback", &unit, None);
+        assert_eq!(trace, queries);
+        assert_eq!(out["workflow"]["global_selected"], json!(["test:a"]));
+        assert_eq!(out["workflow"]["required_units"], json!(["left"]));
+        assert!(!host.root.join(CERT).exists());
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
+    fn target_push_uses_the_fixed_originals_and_ordinary_delivery_skips_the_certificate() {
+        let host = Host::new("modes");
+        let mut push = host.fixture("after", false, None);
+        let ctx = json!({"schema_version":2,"operation":"validate.delta","run_kind":"push",
+            "base":"old","dev_tip":"old","candidate":"after","retained_inputs":"registered.json",
+            "fork_point":"old","branch_ref":"feature/check","branch_started_at":"2026-01-01T00:00:00Z",
+            "observed_at":"2026-01-01T00:01:00Z"});
+        fs::write(host.root.join("after"), ctx.to_string()).unwrap();
+        let identity = digest(&ctx);
+        push["request"]["context"]["sha256"] = json!(identity);
+        replace_outputs(&mut push, |out| {
+            out["execution_plan"]["binding"]["context"] = json!(identity)
+        });
+        push["report"] = json!({"schema":"chrono-ci-inputs/v1","source":"push-before-after","event":"push",
+            "initial":false,"base":"old","candidate":"after","event_head":"after",
+            "full_context":{"semantic_digest":identity},
+            "detection":{"schema":"chrono-ci-detection/v2","repository":"host/books",
+                "event":"push","source":"push-before-after","initial":false,"base":"old",
+                "candidate":"after","event_head":"after"}});
+        push["payload"] = json!({"repository":{"full_name":"host/books"},"ref":"refs/heads/dev",
+            "before":"old","after":"after","created":false,"deleted":false});
+        push["report_ref"] = json!({"path":"report","sha256":digest(&push["report"])});
+        push["payload_ref"] = json!({"path":"payload","sha256":digest(&push["payload"])});
+        push["request"]["observations"]["preparation"] = json!({"result":{"source":"ci","evidence":{
+            "event":"push","source":"push-before-after","report_path":"report",
+            "report_sha256":push["report_ref"]["sha256"],"payload":push["payload_ref"]}}});
+        let (result, trace) = host.run("push", &push, None);
+        let order = [
+            "workflow-views-v1",
+            "report",
+            "payload",
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "plan-context-v1",
+        ];
+        assert_eq!(trace, order);
+        let verdict = &result["workflow"];
+        assert_eq!(verdict["mode"], "push_delta");
+        assert_eq!(
+            verdict["branch"],
+            json!({"kind":"push","source":"push-before-after","branch_ref":"dev"})
+        );
+        assert_eq!(verdict["integration_required"], true);
+        assert_eq!(verdict["integration"], Value::Null);
+        assert_eq!(
+            verdict["transitions"],
+            json!({"retirements":[],"ambiguities":[],"migrations":[],"history_executed":false})
+        );
+        push["payload"]["before"] = json!("another");
+        push["payload_ref"]["sha256"] = json!(digest(&push["payload"]));
+        push["request"]["observations"]["preparation"]["result"]["evidence"]["payload"] =
+            push["payload_ref"].clone();
+        let (_, trace) = host.run(
+            "range",
+            &push,
+            Some("E_BRANCH_CONTEXT: native push differs from its fixed range or context"),
+        );
+        assert_eq!(trace, order[..3]);
+        push["request"]["observations"]["preparation"] = Value::Null;
+        let (_, trace) = host.run(
+            "no-preparation",
+            &push,
+            Some("E_BRANCH_CONTEXT: invalid explicit run kind"),
+        );
+        assert_eq!(trace, order[..1]);
+
+        let mut ordinary = host.fixture("ordinary", false, Some(&Value::Null));
+        // 2026-01-01 00:03 UTC, one minute after the original observation.
+        let current = json!({"context_digest":ordinary["request"]["context"]["sha256"],
+            "unix_timestamp_nanos":"1767225780000000000"});
+        ordinary["request"]["observations"]["preparation"] =
+            json!({"result":{"evidence":{"current_observation":current}}});
+        replace_outputs(&mut ordinary, |out| {
+            out["impact"]["workflow"]["integration_required"] = json!(false)
+        });
+        let (out, trace) = host.run("ordinary", &ordinary, None);
+        assert_eq!(
+            trace,
+            [
+                "workflow-views-v1",
+                "read-results-v1",
+                "check-plan-receipts-v1",
+                "plan-context-v1"
+            ]
+        );
+        let v = &out["workflow"];
+        assert_eq!(v["branch"]["kind"], "feature");
+        assert_eq!(v["mode"], "ordinary_delta");
+        assert_eq!(v["branch"]["current_observation"], current);
+        assert_eq!(v["branch"]["age_seconds"], 180.0);
+        let mut earlier = ordinary.clone();
+        earlier["request"]["observations"]["preparation"]["result"]["evidence"]["current_observation"]
+            ["unix_timestamp_nanos"] = json!("1767225719999999999");
+        let (_, early) = host.run(
+            "backwards",
+            &earlier,
+            Some("E_BRANCH_CONTEXT: current observation precedes original production"),
+        );
+        assert_eq!(early, order[..1]);
+        assert_eq!(v["integration_required"], false);
+        assert_eq!(v["integration"], Value::Null);
+        assert_eq!(v["transitions"], verdict["transitions"]);
+        replace_outputs(&mut ordinary, |out| {
+            out["impact"]["workflow"]["integration_required"] = json!(true)
+        });
+        host.run(
+            "required",
+            &ordinary,
+            Some("E_INTEGRATION_REQUIRED: no evidence digest"),
+        );
+        assert!(!host.root.join(CERT).exists());
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
+    fn cli_routes_usage_and_preserves_delegated_bytes_and_status() {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        let host = Host::new("entry");
+        let cli = fs::canonicalize(std::env::var_os("CHRONO_WORKFLOW_TEST_CLI").unwrap()).unwrap();
+        let command = || {
+            let mut command = Command::new(&cli);
+            command
+                .env_clear()
+                .current_dir(&host.root)
+                .env("PATH", &host.root);
+            command
+        };
+        for (all, messages, chinese) in [("C", "zh_CN", false), ("", "zh_CN.UTF-8", true)] {
+            let out = command()
+                .env("LC_ALL", all)
+                .env("LC_MESSAGES", messages)
+                .args(["check-observation-age", "extra"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+            let err = String::from_utf8(out.stderr).unwrap();
+            assert!(err.starts_with("E_USAGE: check-observation-age "));
+            assert_eq!(err.contains("reads JSON from stdin"), !chinese);
+        }
+        let version = command().arg("--version").output().unwrap();
+        assert!(version.status.success());
+        let line = String::from_utf8(version.stdout).unwrap();
+        let mut child = command()
+            .env("EXPECTED_CLI", &cli)
+            .env(
+                "EXPECTED_VERSION",
+                line.trim().strip_prefix("chrono-judge-workflow ").unwrap(),
+            )
+            .arg("--opaque")
+            .arg(OsString::from_vec(b"arg\xff".to_vec()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"request").unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(out.status.code(), Some(7), "{out:?}");
+        assert_eq!(out.stdout, b"response");
+        assert_eq!(out.stderr, b"delegated diagnostic\n");
         fs::remove_dir_all(&host.root).unwrap();
     }
 
@@ -850,6 +1146,11 @@ mod delivery {
             Some("E_WORKFLOW_EVIDENCE: retained runner report path missing"),
         );
         assert!(!host.root.join(CERT).exists());
+        let path = host.root.join(CERT);
+        fs::create_dir_all(&path).unwrap();
+        let reason = std::io::Error::from_raw_os_error(libc::EISDIR).to_string();
+        host.run("write-error", &fixture, Some(&reason));
+        fs::remove_dir(path).unwrap();
         fs::write(host.root.join("processes"), "").unwrap();
         let (out, trace) = host.run("direct", &fixture, None);
         assert_eq!(

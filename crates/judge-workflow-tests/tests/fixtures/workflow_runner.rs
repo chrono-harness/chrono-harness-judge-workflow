@@ -9,6 +9,25 @@ use std::{
 };
 
 fn main() {
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("judge-command-v1")) {
+        use std::{io::Read, os::unix::ffi::OsStrExt};
+        let args: Vec<_> = env::args_os().skip(1).collect();
+        assert_eq!(args.len(), 9);
+        assert_eq!(args[1], "chrono-judge-workflow");
+        assert_eq!(args[2], env::var_os("EXPECTED_VERSION").unwrap());
+        assert_eq!(args[3], env::var_os("EXPECTED_CLI").unwrap());
+        assert_eq!(args[4], "evaluate-workflow-v1");
+        assert_eq!(args[5], "E_WORKFLOW_INPUT");
+        assert_eq!(args[6], "--admission-result");
+        assert_eq!(args[7], "--opaque");
+        assert_eq!(args[8].as_bytes(), b"arg\xff");
+        let mut bytes = vec![];
+        io::stdin().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"request");
+        io::stdout().write_all(b"response").unwrap();
+        eprintln!("delegated diagnostic");
+        process::exit(7);
+    }
     let args: Vec<_> = env::args().skip(1).collect();
     let case = env::var("CASE").unwrap();
     if env::var_os("DELIVERY").is_some() {
@@ -246,6 +265,14 @@ fn delivery(operation: &str, case: &str) {
         return;
     }
     let mut observations = Vec::new();
+    let mut originals = 0;
+    let trace = |label: &str| {
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open("queries")
+            .unwrap();
+        writeln!(log, "{label}").unwrap();
+    };
     for line in input.lines() {
         let q: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let result = match operation {
@@ -277,7 +304,17 @@ fn delivery(operation: &str, case: &str) {
             },
             "retained-artifacts-v1" => {
                 let op = q["operation"].as_str().unwrap();
-                if op == "resolve-original" {
+                if op == "read-original" {
+                    let (label, reference) = match originals {
+                        0 => ("report", "report_ref"),
+                        1 => ("payload", "payload_ref"),
+                        _ => panic!("unexpected additional original"),
+                    };
+                    assert_eq!(q["original"], fixture[reference]);
+                    originals += 1;
+                    trace(label);
+                    json!(fixture[label].to_string())
+                } else if op == "resolve-original" {
                     assert_eq!(q["original"]["path"], ".chrono-harness/state/report");
                     json!(".chrono-harness/state/report")
                 } else {
@@ -316,9 +353,42 @@ fn delivery(operation: &str, case: &str) {
                     writeln!(log, "{checked}").unwrap();
                     Value::Null
                 }
+                "required-units" => {
+                    assert_eq!(q["units"], json!({"left":["test:a"],"right":["test:b"]}));
+                    trace("required-units");
+                    if case == "fallback" {
+                        assert_eq!(q["selected"], json!(["test:a"]));
+                        json!(["left"])
+                    } else {
+                        assert_eq!(q["selected"], json!(["test:a", "test:b"]));
+                        if case == "unit-error" {
+                            println!("{}", json!({"Err":"missing registered test"}));
+                            io::stdout().flush().unwrap();
+                            continue;
+                        }
+                        json!(["left", "right"])
+                    }
+                }
+                "expand-scoped-report" => {
+                    trace("expand");
+                    assert_eq!(q["report"], fixture["metadata"]);
+                    if case == "expand-error" {
+                        println!("{}", json!({"Err":"missing original stream"}));
+                        io::stdout().flush().unwrap();
+                        continue;
+                    }
+                    fixture["expanded"].clone()
+                }
                 "report-transport-bytes" => {
+                    if let Some(metadata) = fixture.get("metadata") {
+                        assert_eq!(q["report"], *metadata);
+                        assert_eq!(q["metadata_bytes"], metadata.to_string().len());
+                        trace("transport");
+                    }
                     if case == "oversize" {
                         json!(65537)
+                    } else if fixture.get("metadata").is_some() {
+                        json!(65536)
                     } else {
                         q["metadata_bytes"].clone()
                     }

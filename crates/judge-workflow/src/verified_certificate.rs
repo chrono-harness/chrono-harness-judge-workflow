@@ -57,6 +57,34 @@ pub fn publish<E, S, W>(ready: Result<(), E>, encode: S, write: W)
 
 pub enum Encoding { Plain, Scoped, Unsupported }
 
+/// Check the complete transport budget before dispatching the retained
+/// encoding. An expanded report replaces the original only for validation.
+pub fn open_report<T, F>(report: T, transport: Option<(u64,u64)>, encoding: Encoding, expand: F)
+    -> (out: Result<T,String>)
+    where F: FnOnce(T) -> Result<T,String>,
+    requires encoding is Scoped ==> expand.requires((report,)),
+    ensures if transport matches Some((bytes,limit)) && bytes > limit {
+        out matches Err(e) && e@ == "collected producer metadata and original streams exceed registered bound"@
+    } else {
+        match encoding {
+            Encoding::Plain => out == Ok::<T,String>(report),
+            Encoding::Scoped => expand.ensures((report,),out),
+            Encoding::Unsupported => out matches Err(e) && e@ == "unsupported producer report encoding"@,
+        }
+    },
+{
+    if let Some((bytes,limit)) = transport {
+        if !report_fits(bytes,limit) {
+            return Err("collected producer metadata and original streams exceed registered bound".to_string());
+        }
+    }
+    match encoding {
+        Encoding::Plain => Ok(report),
+        Encoding::Scoped => expand(report),
+        Encoding::Unsupported => Err("unsupported producer report encoding".to_string()),
+    }
+}
+
 pub fn report_encoding(present: bool, format: Option<&str>) -> (encoding: Encoding)
     ensures encoding == if !present { Encoding::Plain }
         else if format.is_some() && format.unwrap()@ == "chrono-scoped-report/v1"@ {

@@ -43,6 +43,30 @@ pub fn global_selection<'a, T>(prior: Option<&'a T>, impact: &'a T) -> (selected
     match prior { Some(value) => value, None => impact }
 }
 
+/// The first declaration is authoritative, including a malformed value.
+/// Only complete absence allows the caller to use the impact selection.
+pub fn first_selection<T, F>(count: usize, lookup: F) -> (out: Option<T>)
+    where F: Fn(usize) -> Option<T>,
+    requires forall|i: usize| i < count ==> lookup.requires((i,)),
+    ensures match out {
+        None => forall|i: usize| i < count ==> lookup.ensures((i,),None),
+        Some(value) => exists|i: usize| i < count && #[trigger] lookup.ensures((i,),Some(value))
+            && forall|j: usize| j < i ==> lookup.ensures((j,),None),
+    },
+{
+    let mut i = 0;
+    while i < count
+        invariant i <= count,
+            forall|j: usize| j < count ==> lookup.requires((j,)),
+            forall|j: usize| j < i ==> lookup.ensures((j,),None),
+        decreases count - i,
+    {
+        if let Some(value) = lookup(i) { return Some(value); }
+        i += 1;
+    }
+    None
+}
+
 pub enum RunKind { Integration, Delivery, Push }
 
 pub fn run_kind(kind: Option<&str>, integration_branch: bool, native_push: bool) -> (run: Option<RunKind>)
@@ -172,7 +196,7 @@ pub fn evaluate_original(
     .map_err(|e| e.to_string())
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 17572b5d9120d6adc621493f5a30917d984de83c06ab197a0b0e57f5f9a455f6 Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode, global_selection and global_verdict.
+// verus-boundary 687e0c3b24d455f94276916ffc2131c917f86082559e8881563757657a55ba47 Dispatch the registered judges and JSON outputs using admit_context, refresh_clock, run_kind, verdict_mode, first_selection, global_selection and global_verdict.
 fn evaluate(
     req: &Request,
     reader: &facts::Reader,
@@ -239,10 +263,9 @@ fn evaluate(
     let mode = match verified_execution::verdict_mode(unit, kind, required) {
         VerdictMode::Global(mode) => mode,
         VerdictMode::Contribution(unit) => {
-            let prior = req
-                .prior_results
-                .iter()
-                .find_map(|result| result.outputs.get("global_selected"));
+            let prior = first_selection(req.prior_results.len(), |i| {
+                req.prior_results[i].outputs.get("global_selected")
+            });
             let global_selected = global_selection(prior, &impact["tests"]);
             let selected: std::collections::BTreeSet<String> =
                 serde_json::from_value((*global_selected).clone())
