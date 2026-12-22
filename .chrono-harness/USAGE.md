@@ -14,7 +14,9 @@ mise trust
 mise run harness-setup
 ```
 
-Setup uses [pinned versions and platform checksums](../.config/mise/conf.d/chrono-harness.toml) on branches, tags and detached HEAD. The [template answers](template-answers.yml) can select stable, preview or an exact tag per tool in `tool_versions`. To temporarily install the latest previews of selected organization tools, run `CHRONO_TOOL_CHANNEL=preview mise run harness-setup`. You can substitute `stable` or an exact `v` tag. Run normal setup again to restore repository choices. CI installs registered check tools through `.chrono-harness/ci/install.sh`.
+Ordinary setup resolves the latest stable release of each selected Chrono command. The [installation request](installer/request.json) follows the [template answers](template-answers.yml). Keep both in sync when setting a per-tool `tool_versions` override. [mise](../.config/mise/conf.d/selected-chrono-harness.toml) reads versions and platform checksums from the resulting receipt.
+
+Use `CHRONO_TOOL_CHANNEL=preview mise run harness-setup` to try a preview. You can also specify `stable` or an exact `v` tag. Rerun ordinary setup to restore the repository choices. [CI](ci/install.sh) uses fixed component actions and its registered recipe. Check the run for the versions used.
 
 Run setup when starting a task and reread [CLAUDE.md](../CLAUDE.md) or its [AGENTS.md](../AGENTS.md) alias after a successful refresh. An unavailable rule source leaves the previous text intact and returns an error. Follow reminders returned during PR operations. Query GitHub with `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` using the PR number and full head commit.
 
