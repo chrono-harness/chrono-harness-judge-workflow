@@ -34,10 +34,10 @@ use crate::{facts, wire::Request};
 #[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
 #[cfg(not(verus_keep_ghost))]
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 /// Adjudicate changed/removed identities; unchanged historical records are context.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 76edd292c6f373b822d895729e6df839a4a23feb8bd369194966d118a0a34727 Supply Git snapshots and JSON versions to schema_changes, sort and deduplicate pairs in BTreeSet, filter via matches_versions and serialize the migration_row and admit_migration results.
+// verus-boundary f6a504d3b38d1b76a3b14f0976848136bc46b2573efde62a761e4f4cefbbb045 Adapt snapshots, JSON fields and conversion evidence to schema_changes, migration_pairs, declarations and migration_reports.
 pub fn evaluate(
     reader: &facts::Reader,
     req: &Request,
@@ -72,24 +72,18 @@ pub fn evaluate(
         let nv = now[np]["schema_version"].as_u64().unwrap();
         (ov, nv)
     });
-    let changes: BTreeSet<_> = changes.into_iter().flatten().collect();
-    let mut migrations = vec![];
-    for (from, to) in changes {
-        let rows: Vec<_> = b.workflow["migrations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|m| {
+    let pairs = verified_transition::migration_pairs(&changes);
+    let migrations = verified_transition::migration_reports(&pairs, |(from, to)| {
+        let rows =
+            verified_transition::declarations(b.workflow["migrations"].as_array().unwrap(), |m| {
                 matches_versions(
                     m["from_version"].as_u64(),
                     m["to_version"].as_u64(),
                     from,
                     to,
                 )
-            })
-            .collect();
-        let m = verified_transition::migration_row(&rows)
-            .map_err(super::verified_transition::MigrationError::message)?;
+            });
+        let m = verified_transition::migration_row(&rows)?;
         let c = &b.conversion;
         let test = m
             .get("test")
@@ -123,10 +117,10 @@ pub fn evaluate(
             script_matches: m["script"] == c["input"]["profile"]["script"],
             test_matches: m["test"] == c["input"]["profile"]["test"],
             conversion,
-        })
-        .map_err(super::verified_transition::MigrationError::message)?;
-        migrations.push(m.clone());
-    }
+        })?;
+        Ok(m.clone())
+    })
+    .map_err(|(_, error)| error.message())?;
     Ok(
         json!({"retirements":decisions,"ambiguities":ambiguities,"migrations":migrations,"history_executed":false}),
     )

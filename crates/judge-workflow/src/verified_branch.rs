@@ -216,6 +216,52 @@ pub fn round_source(ci: bool, event: Option<&str>, source: Option<&str>, publish
     else if ci { RoundSource::Pull } else { RoundSource::MissingCi }
 }
 
+/// Local checks need no CI originals. Native checks must read the report
+/// before the event and preserve the first error.
+pub fn read_preparation<T,R,P>(source: RoundSource, report: R, payload: P)
+    -> (out: Result<Option<(bool,T,T)>,String>)
+    where R: FnOnce() -> Result<T,String>, P: FnOnce() -> Result<T,String>,
+    requires report.requires(()), payload.requires(()),
+    ensures match source {
+        RoundSource::Local => out == Ok::<_,String>(None),
+        RoundSource::MissingCi => out matches Err(e)
+            && e@ == "E_BRANCH_CONTEXT: published branch requires native CI preparation"@,
+        _ => match out {
+            Ok(Some((push,r,p))) => push == (source is Push)
+                && report.ensures((),Ok(r)) && payload.ensures((),Ok(p)),
+            Err(e) => report.ensures((),Err(e)) ||
+                (exists|r:T| #[trigger] report.ensures((),Ok(r)) && payload.ensures((),Err(e))),
+            _ => false,
+        },
+    },
+{
+    let push = match source {
+        RoundSource::Local => return Ok(None),
+        RoundSource::MissingCi => return Err("E_BRANCH_CONTEXT: published branch requires native CI preparation".to_string()),
+        RoundSource::Push => true,
+        RoundSource::Pull => false,
+    };
+    let r = report()?;
+    let p = payload()?;
+    Ok(Some((push,r,p)))
+}
+
+/// Parent lookup belongs only to a pull request, after target admission.
+pub fn finish_native<T,P,L,B>(push: bool, on_push: P, parents: L, bind: B)
+    -> (out: Result<T,String>)
+    where P: FnOnce() -> Result<T,String>, L: FnOnce() -> Result<Vec<String>,String>,
+        B: FnOnce(Vec<String>) -> Result<T,String>,
+    requires
+        push ==> on_push.requires(()),
+        !push ==> parents.requires(()),
+        forall|v:Vec<String>| !push && parents.ensures((),Ok(v)) ==> #[trigger] bind.requires((v,)),
+    ensures if push { on_push.ensures((),out) }
+        else { (out matches Err(e) && parents.ensures((),Err(e))) ||
+            exists|v:Vec<String>| #[trigger] parents.ensures((),Ok(v)) && bind.ensures((v,),out) },
+{
+    if push { on_push() } else { bind(parents()?) }
+}
+
 pub fn replay_matches(same_event: bool, same_source: bool) -> (ok: bool)
     ensures ok == (same_event && same_source),
 {

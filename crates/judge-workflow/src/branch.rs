@@ -447,7 +447,7 @@ pub fn registered_target<'a>(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 5df4856596e70d0a95a805af654347d6a9ee154652096168d60e4c92b89b5132 Read the original report and payload, resolve the candidate provider and query Git parents for the PR adapter.
+// verus-boundary bb4aa2372ba98dde4f65340b74418a5412f28b67b156a610c18b723d15043821 Supply native report, event, target and Git parent reads to read_preparation and finish_native.
 pub(crate) fn native_round(
     req: &crate::wire::Request,
     reader: &facts::Reader,
@@ -457,29 +457,25 @@ pub(crate) fn native_round(
 ) -> Result<NativeRound, String> {
     let prep = &req.observations["preparation"]["result"];
     let evidence = &prep["evidence"];
-    use verified_branch::RoundSource;
     let source = verified_branch::round_source(
         prep["source"] == "ci",
         evidence["event"].as_str(),
         evidence["source"].as_str(),
         ctx.get("github_branch_publication").is_some(),
     );
-    let push = match source {
-        RoundSource::Local => return Ok(NativeRound::default()),
-        RoundSource::MissingCi => {
-            return Err("E_BRANCH_CONTEXT: published branch requires native CI preparation".into());
-        }
-        RoundSource::Push => true,
-        RoundSource::Pull => false,
-    };
     let original = |reference: &Value| -> Result<Value, String> {
         let raw: String =
             req.artifact(json!({"operation":"read-original","original":reference}))?;
         req.decode(raw.as_bytes())
     };
-    let report =
-        original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]}))?;
-    let payload = original(&evidence["payload"])?;
+    let Some((push, report, payload)) = verified_branch::read_preparation(
+        source,
+        || original(&json!({"path":evidence["report_path"],"sha256":evidence["report_sha256"]})),
+        || original(&evidence["payload"]),
+    )?
+    else {
+        return Ok(NativeRound::default());
+    };
     if !verified_branch::replay_matches(
         evidence["event"] == report["event"],
         evidence["source"] == report["source"],
@@ -492,22 +488,26 @@ pub(crate) fn native_round(
         let provider = req.decode(&bytes)?;
         Ok((bytes, provider))
     })?;
-    if push {
-        let target = native_push_target(ctx, &req.context.sha256, target, &report, &payload)?;
-        return Ok(NativeRound {
-            push_target: Some(target.into()),
-            ..Default::default()
-        });
-    }
-    let parents: Vec<String> =
-        reader.call(json!({"op":"parents","commit":req.candidate.commit}))?;
-    published_round(
-        ctx,
-        &req.context.sha256,
-        target,
-        &report,
-        &payload,
-        &parents,
+    verified_branch::finish_native(
+        push,
+        || {
+            let target = native_push_target(ctx, &req.context.sha256, target, &report, &payload)?;
+            Ok(NativeRound {
+                push_target: Some(target.into()),
+                ..Default::default()
+            })
+        },
+        || reader.call(json!({"op":"parents","commit":req.candidate.commit})),
+        |parents| {
+            published_round(
+                ctx,
+                &req.context.sha256,
+                target,
+                &report,
+                &payload,
+                &parents,
+            )
+        },
     )
 }
 

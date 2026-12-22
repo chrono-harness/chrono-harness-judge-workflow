@@ -278,7 +278,12 @@ fn delivery(operation: &str, case: &str) {
         let result = match operation {
             "git-facts-v1" => match q["op"].as_str() {
                 None => {
-                    assert_eq!(q, json!({"mode":"request","request":request}));
+                    if case == "history" {
+                        assert_eq!(q, json!({"mode":"history"}));
+                        trace("history");
+                    } else {
+                        assert_eq!(q, json!({"mode":"request","request":request}));
+                    }
                     json!({"bound":true})
                 }
                 Some("verify-commit") => {
@@ -290,11 +295,38 @@ fn delivery(operation: &str, case: &str) {
                 }
                 Some("check-branch-name") => Value::Null,
                 Some("shallow-boundaries") => json!([]),
-                Some("reachable-difference-count") => json!(0),
+                Some("parents") => {
+                    assert_eq!(q, json!({"op":"parents","commit":"merge"}));
+                    trace("parents");
+                    if case == "parent-error" {
+                        println!("{}", json!({"Err":"parent lookup failed"}));
+                        io::stdout().flush().unwrap();
+                        continue;
+                    }
+                    fixture["parents"].clone()
+                }
+                Some("reachable-difference-count") => {
+                    if case == "history" || fixture.get("parents").is_some() {
+                        trace(&format!(
+                            "{}:{}",
+                            q["include"].as_str().unwrap(),
+                            q["exclude"].as_str().unwrap()
+                        ));
+                    }
+                    json!(0)
+                }
                 Some("registry-snapshot") => {
-                    json!({"effective_path":"config","originals":{"config":q["endpoint"]},
+                    let mut snapshot = json!({"effective_path":"config","originals":{"config":q["endpoint"]},
                     "values":{"config":view["config"],"judges":view["judges"],"projects":view["projects"],
-                    "filemap":view["filemap"],"workflow":view["workflow"]}})
+                    "filemap":view["filemap"],"workflow":view["workflow"]}});
+                    if let Some(versions) = fixture.get("versions") {
+                        let endpoint = q["endpoint"].as_str().unwrap();
+                        trace(endpoint);
+                        for (name, version) in versions[endpoint].as_object().unwrap() {
+                            snapshot["values"][name]["schema_version"] = version.clone();
+                        }
+                    }
+                    snapshot
                 }
                 Some("observation") => {
                     observations.push(observations.len());
@@ -313,6 +345,11 @@ fn delivery(operation: &str, case: &str) {
                     assert_eq!(q["original"], fixture[reference]);
                     originals += 1;
                     trace(label);
+                    if case == format!("missing-{label}") {
+                        println!("{}", json!({"Err":format!("missing {label}")}));
+                        io::stdout().flush().unwrap();
+                        continue;
+                    }
                     json!(fixture[label].to_string())
                 } else if op == "resolve-original" {
                     assert_eq!(q["original"]["path"], ".chrono-harness/state/report");
@@ -335,16 +372,19 @@ fn delivery(operation: &str, case: &str) {
                 "observe-record" => json!({"record":q["record"],"stdout_matches":true}),
                 "check-process" => {
                     let outputs = &request["prior_results"][0]["outputs"];
-                    let checked =
-                        if q["process"] == outputs["tests"]["executed"][0]["receipt"]["process"] {
-                            "receipt"
-                        } else {
-                            assert_eq!(
-                                q["process"],
-                                outputs["execution_plan"]["tools"]["compiler"]["version"]
-                            );
-                            "tool"
-                        };
+                    let checked = if q["process"] == view["conversion"]["process"] {
+                        trace("conversion");
+                        "conversion"
+                    } else if q["process"] == outputs["tests"]["executed"][0]["receipt"]["process"]
+                    {
+                        "receipt"
+                    } else {
+                        assert_eq!(
+                            q["process"],
+                            outputs["execution_plan"]["tools"]["compiler"]["version"]
+                        );
+                        "tool"
+                    };
                     let mut log = std::fs::OpenOptions::new()
                         .create(true)
                         .append(true)

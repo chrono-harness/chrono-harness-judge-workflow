@@ -51,6 +51,106 @@ pub fn schema_changes<F: Fn(&'static str) -> (u64, u64)>(versions: F)
     ]
 }
 
+type Pair = (u64,u64);
+
+pub open spec fn earlier(a: Pair, b: Pair) -> bool {
+    a.0 < b.0 || (a.0 == b.0 && a.1 < b.1)
+}
+
+pub open spec fn ordered(s: Seq<Pair>) -> bool {
+    forall|i:int, j:int| 0 <= i < j < s.len() ==> earlier(s[i],s[j])
+}
+
+fn add_pair(pairs: &mut Vec<Pair>, pair: Pair)
+    requires ordered(old(pairs)@),
+    ensures ordered(final(pairs)@),
+        forall|x:Pair| final(pairs)@.contains(x) == (old(pairs)@.contains(x) || x == pair),
+{
+    let ghost before = pairs@;
+    let mut i = 0;
+    while i < pairs.len()
+        invariant pairs@ == before, ordered(before), i <= before.len(),
+            forall|j:int| 0 <= j < i ==> earlier(before[j],pair),
+        ensures i == before.len() || earlier(pair,before[i as int]),
+        decreases pairs.len() - i,
+    {
+        let item = pairs[i];
+        if item.0 == pair.0 && item.1 == pair.1 {
+            assert(before.contains(pair));
+            return;
+        }
+        if item.0 > pair.0 || (item.0 == pair.0 && item.1 > pair.1) { break; }
+        i += 1;
+    }
+    assert(i == before.len() || earlier(pair,before[i as int]));
+    assert forall|j:int| i <= j < before.len() implies earlier(pair,before[j]) by {
+        if i < j { assert(earlier(before[i as int],before[j])); }
+    }
+    pairs.insert(i,pair);
+    assert forall|a:int,b:int| 0 <= a < b < pairs.len() implies earlier(pairs@[a],pairs@[b]) by {
+        if a != i && b != i {
+            let p = if a < i { a } else { a-1 };
+            let q = if b < i { b } else { b-1 };
+            assert(earlier(before[p],before[q]));
+        }
+    }
+    assert(pairs@[i as int] == pair);
+    assert(pairs@.contains(pair));
+    assert forall|x:Pair| pairs@.contains(x) == (before.contains(x) || x == pair) by {
+        if before.contains(x) {
+            before.index_of_first_ensures(x);
+            let j = before.index_of_first(x).unwrap();
+            assert(pairs@[if j < i { j } else { j+1 }] == x);
+        }
+        if pairs@.contains(x) && x != pair {
+            pairs@.index_of_first_ensures(x);
+            let j = pairs@.index_of_first(x).unwrap();
+            assert(before[if j < i { j } else { j-1 }] == x);
+        }
+    }
+}
+
+/// Keep one row per changed version pair in the original lexicographic order.
+pub fn migration_pairs(changes: &[Option<Pair>]) -> (out: Vec<Pair>)
+    ensures ordered(out@), forall|x:Pair| out@.contains(x) == changes@.contains(Some(x)),
+{
+    let mut pairs = Vec::new();
+    for i in 0..changes.len()
+        invariant ordered(pairs@),
+            forall|x:Pair| pairs@.contains(x) == (exists|j:int| 0 <= j < i && changes@[j] == Some(x)),
+    {
+        if let Some(pair) = changes[i] { add_pair(&mut pairs,pair); }
+    }
+    pairs
+}
+
+/// Emit one admitted row for each distinct pair. Stop at the first
+/// failing pair and preserve that diagnostic.
+pub fn migration_reports<T, F>(pairs: &[Pair], check: F) -> (out: Result<Vec<T>,(Vec<T>,MigrationError)>)
+    where F: Fn(Pair) -> Result<T,MigrationError>,
+    requires forall|i:int| 0 <= i < pairs.len() ==> check.requires((pairs@[i],)),
+    ensures match out {
+        Ok(rows) => rows.len() == pairs.len() &&
+            forall|i:int| 0 <= i < rows.len() ==> check.ensures((pairs@[i],),Ok(rows@[i])),
+        Err((rows,e)) => rows.len() < pairs.len() && check.ensures((pairs@[rows@.len() as int],),Err(e))
+            && forall|j:int| 0 <= j < rows.len() ==> check.ensures((pairs@[j],),Ok(rows@[j])),
+    },
+{
+    let mut rows = Vec::new();
+    for i in 0..pairs.len()
+        invariant
+            rows.len() == i,
+            forall|j:int| 0 <= j < pairs.len() ==> check.requires((pairs@[j],)),
+            forall|j:int| 0 <= j < i ==> check.ensures((pairs@[j],),Ok(rows@[j])),
+    {
+        match check(pairs[i]) {
+            Ok(row) => rows.push(row),
+            Err(e) => return Err((rows,e)),
+        }
+    }
+    Ok(rows)
+}
+
 /// Keep the first failure and the exact registered inputs used by the caller.
 pub fn transition_inputs<'a, D, Q, O>(
     declaration: Option<(&'a D, Result<&'a Q, &'a str>)>, obligations: Option<&'a O>,
@@ -291,6 +391,38 @@ impl MigrationError {
             MigrationError::ConversionMismatch => "E_MIGRATION_EVIDENCE: conversion differs from declaration".to_string(),
         }
     }
+}
+
+/// Two distinct matches already establish ambiguity. Retain at most those
+/// two rows for migration_row, including identical duplicated declarations.
+pub fn declarations<'a,T,F>(rows: &'a [T], accepts: F) -> (out: Vec<&'a T>)
+    where F: Fn(&'a T) -> bool,
+    requires forall|i:int| 0 <= i < rows.len() ==> accepts.requires((&rows@[i],)),
+    ensures
+        out.len() == 0 ==> forall|i:int| 0 <= i < rows.len() ==> accepts.ensures((&rows@[i],),false),
+        out.len() == 1 ==> exists|i:int| 0 <= i < rows.len() && out@[0] == &rows@[i]
+            && accepts.ensures((&rows@[i],),true)
+            && forall|j:int| 0 <= j < rows.len() && j != i ==> accepts.ensures((&rows@[j],),false),
+        out.len() >= 2 ==> out.len() == 2 && exists|i:int,j:int| 0 <= i < j < rows.len()
+            && out@[0] == &rows@[i] && out@[1] == &rows@[j]
+            && accepts.ensures((&rows@[i],),true) && accepts.ensures((&rows@[j],),true),
+{
+    let mut out = Vec::new();
+    let ghost mut first:int = -1;
+    for i in 0..rows.len()
+        invariant
+            forall|j:int| 0 <= j < rows.len() ==> accepts.requires((&rows@[j],)),
+            (out.len() == 0 && first == -1) || (out.len() == 1 && 0 <= first < i
+                && out@[0] == &rows@[first] && accepts.ensures((&rows@[first],),true)),
+            forall|j:int| 0 <= j < i && j != first ==> accepts.ensures((&rows@[j],),false),
+    {
+        if accepts(&rows[i]) {
+            out.push(&rows[i]);
+            if out.len() == 2 { return out; }
+            proof { first = i as int; }
+        }
+    }
+    out
 }
 
 /// Check the actual filtered declaration count before the adapter indexes it.

@@ -1085,6 +1085,232 @@ mod delivery {
     }
 
     #[test]
+    fn pull_preparation_reads_both_originals_and_binds_the_ordered_parents() {
+        let host = Host::new("pull");
+        let mut pull = host.fixture("merge", false, None);
+        let publication = json!({"repository":"host/books","target_repository":"host/books","source_ref":"feature/book",
+            "target_ref":"dev","first_remote_commit":"first","published_at":"2026-01-01T00:00:00Z","target_commit":"old",
+            "target_activity":1,"publication_activity":2,"head_publication":{"activity":3,"head":"head","published_at":"2026-01-01T01:59:53Z"}});
+        let ctx = json!({"schema_version":2,"base":"old","dev_tip":"old","candidate":"merge","fork_point":"old",
+            "branch_ref":"feature/book","branch_started_at":publication["published_at"],"observed_at":"2026-01-01T02:00:00Z",
+            "run_kind":"integration","github_branch_publication":publication});
+        let origin = json!({"branch_ref":ctx["branch_ref"],"fork_point":"old","source_head":"first",
+            "source_context_sha256":digest(&publication),"run_kind":"integration","publication":publication,
+            "branch_started_at":ctx["branch_started_at"]});
+        let run = json!({"repository":"host/books","run_id":42,"run_attempt":2});
+        let mut report = json!({"schema":"chrono-ci-inputs/v1","source":"pr-workflow-merge-tree","event":"pull_request",
+            "initial":false,"base":"old","candidate":"merge","event_head":"head",
+            "full_context":{"semantic_digest":digest(&ctx)},"native_run":run});
+        let mut detection = report.clone();
+        detection["schema"] = json!("chrono-ci-detection/v2");
+        detection
+            .as_object_mut()
+            .unwrap()
+            .extend(run.as_object().unwrap().clone());
+        detection["worktree_observation"] =
+            json!({"origin":origin,"observed_at":ctx["observed_at"]});
+        report["detection"] = detection;
+        let payload = json!({"repository":{"full_name":"host/books"},"pull_request":{"number":4,
+            "base":{"ref":"dev","repo":{"full_name":"host/books"}},
+            "head":{"ref":"feature/book","repo":{"full_name":"host/books"},"sha":"head"}}});
+        pull["report_ref"] = json!({"path":"report","sha256":digest(&report)});
+        pull["payload_ref"] = json!({"path":"payload","sha256":digest(&payload)});
+        pull["request"]["observations"]["preparation"] = json!({"result":{"source":"ci","evidence":{
+            "event":"pull_request","source":"pr-workflow-merge-tree","report_path":"report",
+            "report_sha256":digest(&report),"payload":pull["payload_ref"]}}});
+        pull["report"] = report;
+        pull["payload"] = payload;
+        pull["parents"] = json!(["old", "head"]);
+        fs::write(host.root.join("merge"), ctx.to_string()).unwrap();
+        pull["request"]["context"]["sha256"] = json!(digest(&ctx));
+        replace_outputs(&mut pull, |out| {
+            out["execution_plan"]["binding"]["context"] = json!(digest(&ctx))
+        });
+        let (out, trace) = host.run("pr", &pull, None);
+        let order = [
+            "workflow-views-v1",
+            "report",
+            "payload",
+            "parents",
+            "old:old",
+            "old:merge",
+            "old:merge",
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "plan-context-v1",
+        ];
+        assert_eq!(trace, order);
+        let v = &out["workflow"];
+        assert_eq!(v["mode"], "integration_run");
+        assert_eq!(v["branch"]["kind"], "integration");
+        assert_eq!(v["branch"]["source"], "github-branch-publication");
+        assert_eq!(v["branch"]["branch_ref"], "feature/book");
+        assert_eq!(v["branch"]["age_seconds"], 7.0);
+        assert_eq!(v["branch"]["branch_started_at"], ctx["branch_started_at"]);
+        assert_eq!(
+            v["branch"]["head_publication"],
+            publication["head_publication"]
+        );
+        let certificate = fs::read(host.root.join(CERT)).unwrap();
+        assert_eq!(v["integration"]["sha256"], hash(&certificate));
+        for (case, message, count) in [
+            ("missing-report", "missing report", 2),
+            ("missing-payload", "missing payload", 3),
+            ("parent-error", "parent lookup failed", 4),
+        ] {
+            let (_, trace) = host.run(case, &pull, Some(message));
+            assert_eq!(trace, order[..count]);
+        }
+        for parents in [
+            json!(["old"]),
+            json!(["other", "head"]),
+            json!(["old", "other"]),
+            json!(["head", "old"]),
+        ] {
+            pull["parents"] = parents;
+            let (_, trace) = host.run(
+                "wrong-parents",
+                &pull,
+                Some("E_BRANCH_CONTEXT: published branch differs from the bound native run"),
+            );
+            assert_eq!(trace, order[..4]);
+        }
+        pull["request"]["observations"]["preparation"] = Value::Null;
+        let (_, trace) = host.run(
+            "no-ci",
+            &pull,
+            Some("E_BRANCH_CONTEXT: published branch requires native CI preparation"),
+        );
+        assert_eq!(trace, order[..1]);
+        assert_eq!(fs::read(host.root.join(CERT)).unwrap(), certificate);
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
+    fn endpoint_migrations_deduplicate_sort_and_stop_at_the_first_failed_pair() {
+        let host = Host::new("migration");
+        let mut f = host.fixture("migration", false, None);
+        f["versions"] = json!({"base":{"config":5,"filemap":1,"projects":1,"workflow":1},
+            "candidate":{"config":2,"filemap":3,"projects":2,"workflow":2}});
+        let a = json!({"from_version":1,"to_version":2,"id":"first"});
+        let b = json!({"from_version":1,"to_version":3,"id":"second"});
+        let c = json!({"from_version":5,"to_version":2,"id":"downgrade"});
+        f["view"]["conversion"] = Value::Null;
+        f["view"]["workflow"]["migrations"] = json!([c,b,{"from_version":1,"to_version":4},a]);
+        let (result, log) = host.run("migrate", &f, None);
+        let order = [
+            "base",
+            "candidate",
+            "workflow-views-v1",
+            "read-results-v1",
+            "check-plan-receipts-v1",
+            "plan-context-v1",
+            "base",
+            "candidate",
+        ];
+        assert_eq!(log, order);
+        assert_eq!(
+            result["workflow"]["transitions"]["migrations"],
+            json!([a, b, c])
+        );
+        let missing = "E_MIGRATION_EVIDENCE: missing/ambiguous schema migration";
+        let mut scripted = a.clone();
+        scripted["script"] = json!("convert");
+        scripted["test"] = json!("a");
+        scripted["mappings"] = json!({"a":"b"});
+        for (declarations, error) in [
+            (json!([c, b]), missing),
+            (json!([b, c, a, a]), missing),
+            (
+                json!([c, scripted]),
+                "E_MIGRATION_EVIDENCE: declared data conversion requires its retained execution and passing test",
+            ),
+        ] {
+            f["view"]["workflow"]["migrations"] = declarations;
+            let (_, trace) = host.run("invalid", &f, Some(error));
+            assert_eq!(trace, order);
+        }
+        f["versions"] = json!({"base":{"workflow":1},"candidate":{"workflow":2}});
+        f["view"]["workflow"]["migrations"] = json!([scripted]);
+        let input = json!({"profile":{"script":"convert","test":"a"}});
+        let output = json!({"mappings":{"a":"b"}});
+        let mut process=f["request"]["prior_results"][0]["outputs"]["tests"]["executed"][0]["receipt"]["process"].clone();
+        process["argv"] = json!(["convert"]);
+        process["stdin_sha256"] = json!(digest(&input));
+        process["stdout_sha256"] = json!(digest(&output));
+        process["stdout_bytes"] = json!(serde_json::to_vec(&output).unwrap());
+        f["view"]["conversion"] = json!({"input":input,"input_digest":digest(&input),"output":output,
+            "output_digest":digest(&output),"process":process});
+        let (result, trace) = host.run("script", &f, None);
+        assert_eq!(trace[..order.len()], order);
+        assert_eq!(trace[order.len()..], ["conversion"]);
+        assert_eq!(
+            result["workflow"]["transitions"]["migrations"],
+            json!([scripted])
+        );
+        f["view"]["conversion"]["input_digest"] = json!("changed");
+        let (_, bad) = host.run(
+            "changed",
+            &f,
+            Some("E_MIGRATION_EVIDENCE: conversion differs from declaration"),
+        );
+        assert_eq!(bad, trace);
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
+    fn public_history_uses_the_fork_and_unpublished_current_clock() {
+        // Isolate the public history reader's PATH from all other tests.
+        if std::env::var_os("WORKFLOW_HISTORY_CHILD").is_none() {
+            let host = Host::new("public");
+            let fixture = host.fixture("tip", false, None);
+            fs::write(host.root.join("fixture"), fixture.to_string()).unwrap();
+            fs::write(host.root.join("queries"), "").unwrap();
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "delivery::public_history_uses_the_fork_and_unpublished_current_clock",
+                ])
+                .env_clear()
+                .env("WORKFLOW_HISTORY_CHILD", "1")
+                .env("DELIVERY", "1")
+                .env("CASE", "history")
+                .env("PATH", &host.root)
+                .current_dir(&host.root)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                fs::read_to_string(host.root.join("queries")).unwrap(),
+                "history\nfork:old\nfork:tip\nold:fork\n"
+            );
+            fs::remove_dir_all(&host.root).unwrap();
+            return;
+        }
+        let ctx = json!({"base":"old","dev_tip":"old","fork_point":"fork","branch_ref":"feature/sample",
+            "branch_started_at":"2026-01-01T00:00:00Z","observed_at":"2026-01-01T00:01:00Z"});
+        let policy = json!({"feature_prefix":"feature/","integration_prefix":"integration/","target_branch":"dev",
+            "staleness":{"max_age_hours":1,"max_behind_commits":2}});
+        let state =
+            chrono_judge_workflow::branch(&std::env::current_dir().unwrap(), "tip", &ctx, &policy)
+                .unwrap();
+        assert_eq!(state["kind"], "feature");
+        assert_eq!(state["behind_commits"], 0);
+        let now = |n: &str| {
+            chrono_judge_workflow::current_observation_age(
+                &ctx,
+                &policy,
+                &json!({"unix_timestamp_nanos":n}),
+            )
+        };
+        assert_eq!(now("1767229200000000000").unwrap().whole_seconds(), 3600);
+        assert_eq!(
+            now("1767225659999999999").unwrap_err(),
+            "E_BRANCH_CONTEXT: current observation precedes original production"
+        );
+    }
+
+    #[test]
     fn cli_routes_usage_and_preserves_delegated_bytes_and_status() {
         use std::{ffi::OsString, os::unix::ffi::OsStringExt};
         let host = Host::new("entry");
