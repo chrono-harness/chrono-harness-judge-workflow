@@ -141,7 +141,7 @@ fn matching_values(pairs: &[(&Value, &Value)]) -> bool {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary a5c82e37867a9e203605c1d2ec463b6b0d770427bfa2bf70ef655202d7530a95 Read the retained evidence and invoke the runner, routes and projects queries, adapting their fields to replay_collection and the producer, report, age and integration predicates.
+// verus-boundary dc7227fe73c3f86079280ddef00386e45fd9e421a664147c76a2e95f97da866f Read the retained evidence and invoke the runner, routes and projects queries, adapting their fields to open_report, replay_collection and the producer, report, age and integration predicates.
 pub fn consume(
     queries: &mut crate::registration::QueryFacts,
     reader: &crate::facts::Reader,
@@ -271,29 +271,20 @@ pub fn consume(
         let report_bytes = fs::read(&report_file)
             .map_err(|e| format!("producer report absent/not finalized: {e}"))?;
         let report: Value = req.decode(&report_bytes)?;
-        if results.results.completion.is_some() {
+        let transport = if results.results.completion.is_some() {
             let bytes: u64 = req.evidence(value!({
                 "operation":"report-transport-bytes","report":report,"metadata_bytes":report_bytes.len()
             }))?;
-            if !verified_certificate::report_fits(bytes, collection_limit()?) {
-                return Err(
-                    "collected producer metadata and original streams exceed registered bound"
-                        .into(),
-                );
-            }
-        }
-        use verified_certificate::Encoding;
-        let marker = report.get("report_encoding");
-        let report = match verified_certificate::report_encoding(
-            marker.is_some(),
-            marker.and_then(Value::as_str),
-        ) {
-            Encoding::Plain => report,
-            Encoding::Scoped => {
-                req.evidence(value!({"operation":"expand-scoped-report","report":report}))?
-            }
-            Encoding::Unsupported => return Err("unsupported producer report encoding".into()),
+            Some((bytes, collection_limit()?))
+        } else {
+            None
         };
+        let marker = report.get("report_encoding");
+        let encoding =
+            verified_certificate::report_encoding(marker.is_some(), marker.and_then(Value::as_str));
+        let report = verified_certificate::open_report(report, transport, encoding, |report| {
+            req.evidence(value!({"operation":"expand-scoped-report","report":report}))
+        })?;
         if !verified_certificate::admit_report_status(report["status"].as_str())
             || !matching_values(&[
                 (&report["report_path"], &value!(report_path)),
