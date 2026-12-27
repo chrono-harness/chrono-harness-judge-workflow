@@ -40,9 +40,10 @@ pub struct Connection {
 }
 #[cfg(not(verus_keep_ghost))]
 impl Connection {
-    // verus-boundary f66366af791c3fd2e86a53915e6a912ee3f7f39f99877e43ad4520bbe746216a Spawn the registered command with piped stdin and stdout at the given directory.
+    // verus-boundary e52d9cbeb5448be35cb7e40d3d363ea059c38fd25768da693b9e9be81d8bc8d5 Spawn the registered command with piped stdin and stdout at the given directory.
     pub fn open(program: &Path, root: &Path, operation: &'static str) -> Result<Self, String> {
         let mut child = Command::new(program)
+            .env_remove(chrono_bulk::ENV)
             .arg(operation)
             .current_dir(root)
             .stdin(Stdio::piped())

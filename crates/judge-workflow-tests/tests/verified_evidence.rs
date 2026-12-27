@@ -536,38 +536,64 @@ fn workflow_entry_checks_registration_identity_before_facts_and_preserves_bound_
             merged,
         ),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_workflow-under-test"))
-            .arg("evaluate-workflow-v1")
-            .env_clear()
-            .env("PATH", &root)
-            .env("CASE", case)
-            .current_dir(&root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+        for negotiated in [false, true] {
+            let link = chrono_bulk::Exchange::new(
+                "evaluate-workflow-v1",
+                input.as_bytes(),
+                80,
+                80,
+                65536,
+                65536,
+            )
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(
-            out.status.success() && out.stderr.is_empty(),
-            "{case}: {out:?}"
-        );
-        let decision: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(
-            decision["findings"][0]["message"], reason,
-            "{case}: {decision}"
-        );
-        assert_eq!(
-            decision["outputs"]["git_facts"]["processes"], expected,
-            "{case}"
-        );
-        assert!(decision["outputs"].get("workflow").is_none());
+            let mut env = std::collections::BTreeMap::new();
+            if negotiated {
+                link.configure(&mut env);
+            }
+            let mut child = Command::new(env!("CARGO_BIN_EXE_workflow-under-test"))
+                .arg("evaluate-workflow-v1")
+                .env_clear()
+                .envs(env)
+                .env("PATH", &root)
+                .env("CASE", case)
+                .current_dir(&root)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(if negotiated {
+                    link.input(input.as_bytes())
+                } else {
+                    input.as_bytes()
+                })
+                .unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(
+                out.status.success() && out.stderr.is_empty(),
+                "{case}: {out:?}"
+            );
+            let bytes = if negotiated {
+                assert_eq!(out.stdout.len(), 80);
+                link.finish(out.stdout).unwrap()
+            } else {
+                out.stdout
+            };
+            let decision: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(
+                decision["findings"][0]["message"], reason,
+                "{case}: {decision}"
+            );
+            assert_eq!(
+                decision["outputs"]["git_facts"]["processes"], expected,
+                "{case}"
+            );
+            assert!(decision["outputs"].get("workflow").is_none());
+        }
     }
     fs::remove_file(root.join("chrono-harness")).unwrap();
     fs::remove_file(root.join("context")).unwrap();

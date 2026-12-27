@@ -80,7 +80,7 @@ fn output_status(result: Result<(), String>) -> std::process::ExitCode {
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 642fc40a08a67cc6d9b5d1d881f44d278fcc714f6a4c1e5d5d558132547f4c36 Read OS arguments and dispatch select_command to the version stream, age reader, workflow evaluator or runner exec.
+// verus-boundary 27c089d1247210b25ca61f2929648ef2cabd75e5f3e30ef543e8be80eef4b73d Read OS arguments and dispatch select_command to the version stream, age reader, workflow evaluator or runner exec.
 fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match select_command(args.first().and_then(|value| value.to_str()), args.len()) {
@@ -106,10 +106,24 @@ fn main() -> std::process::ExitCode {
             };
         }
         Command::Evaluate => {
-            return output_status(chrono_judge_workflow::evaluate_original(
-                std::io::stdin().lock(),
-                std::io::stdout().lock(),
-            ));
+            let input = std::io::stdin().lock();
+            let output = std::io::stdout().lock();
+            return output_status(
+                chrono_bulk::Receiver::from_env(
+                    "evaluate-workflow-v1",
+                    chrono_bulk::MAX_BYTES,
+                    chrono_bulk::MAX_BYTES,
+                )
+                .and_then(|peer| match peer {
+                    None => chrono_judge_workflow::evaluate_original(input, output),
+                    Some(peer) => {
+                        let bytes = peer.read(input)?;
+                        let mut report = Vec::new();
+                        chrono_judge_workflow::evaluate_original(bytes.as_slice(), &mut report)?;
+                        peer.write(output, &report)
+                    }
+                }),
+            );
         }
         Command::Delegate => {}
     }

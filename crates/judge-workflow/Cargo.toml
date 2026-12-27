@@ -1,6 +1,6 @@
 [package]
 name = "chrono-judge-workflow"
-version = "0.1.21"
+version = "0.1.22"
 edition = "2024"
 publish = false
 
@@ -19,6 +19,7 @@ name = "setup_retention"
 path = "../../.chrono-harness/ci/setup_retention.rs"
 
 [dependencies]
+chrono-bulk = { git = "https://github.com/chrono-harness/chrono-harness-runner", rev = "6987f8bd72036b7e46fa0acec9380b03c667067d" }
 hex = "0.4"
 digest-io = "0.1"
 libc = "0.2"
