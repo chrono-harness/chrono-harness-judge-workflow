@@ -142,5 +142,19 @@
       ]
     }
   ],
-  "deliveries": []
+  "deliveries": [
+    {
+      "requirement": "judge-workflow/bulk-queries",
+      "tag": "v0.1.22",
+      "change": "added",
+      "state": "ready",
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/261",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/pull/262",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/actions/runs/52094148216",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/pull/265",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/actions/runs/52096558294"
+      ]
+    }
+  ]
 }
