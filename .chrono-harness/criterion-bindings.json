@@ -1,4 +1,12 @@
 [
+  {"requirement":"judge-workflow/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"source","path":"crates/judge-workflow/src/query.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"source","path":"crates/judge-workflow/src/main.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"test","path":"crates/judge-workflow-tests/tests/verified_evidence.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"9f915731eaa1fab27fb99305f4fd0236a655f342","kind":"rule","rule":"evidence.program-state","repository":"chrono-harness/chrono-harness-instructions","sha256":"eefe38e1d01b1a7d216ca2df509a30c2caff30e4d43369db4e5040812c0600f0"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"source","path":"crates/judge-workflow/src/query.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"source","path":"crates/judge-workflow/src/main.rs","owner":"judge-workflow"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"test","path":"crates/judge-workflow-tests/tests/verified_evidence.rs","owner":"judge-workflow-tests"},
+  {"requirement":"judge-workflow/bulk-queries","criterion":"51a310e98915f1dc89250644a14792ee76c72421","kind":"rule","rule":"evidence.failure","repository":"chrono-harness/chrono-harness-instructions","sha256":"92565581a21f091134767ab09a37deeb56336d84f8b98244bed177b0729ec13c"},
   {"requirement":"judge-workflow/branch-age-exceeded","criterion":"0b3097199bfbce3290314faf2b00f9169bc429b3","kind":"source","path":"crates/judge-workflow/src/branch.rs","owner":"judge-workflow"},
   {"requirement":"judge-workflow/branch-age-exceeded","criterion":"0b3097199bfbce3290314faf2b00f9169bc429b3","kind":"test","path":"crates/judge-workflow-tests/tests/observation_age.rs","owner":"judge-workflow-tests"},
   {"requirement":"judge-workflow/branch-age-exceeded","criterion":"0b3097199bfbce3290314faf2b00f9169bc429b3","kind":"document","path":"README.md","owner":"host"},
