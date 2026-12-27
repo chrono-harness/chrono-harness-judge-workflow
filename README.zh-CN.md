@@ -6,6 +6,8 @@
 
 在仓库根目录运行 `mise exec -- ./check.sh`。本仓的 mise 配置固定 Verus 版本，检查按变更验证分支、执行和证书及其消费者。
 
+Workflow 可用核验文件接收准备好的判定请求，并交接双端登记、计划和回执。Git 事实会话仍按原次序应答。 请求和响应各自按编码后的长度选择通道。达到 64 MiB 或超出更小的管道预算时，使用调用方通过 `CHRONO_BULK_V1` 指定的私有目录。解码前核对操作、长度、文件身份与 SHA-256。进程成功后才接受响应文件，保留业务检查，失败时不重跑命令。
+
 ## 检查本地分支上下文的有效期
 
 [安装](.chrono-harness/USAGE.zh-CN.md)后，工作树生产者可调用 `chrono-judge-workflow check-observation-age`，通过标准输入提交一份 JSON。

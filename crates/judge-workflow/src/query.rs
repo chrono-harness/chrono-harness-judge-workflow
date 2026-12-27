@@ -105,7 +105,7 @@ pub(crate) fn invoke(
 }
 
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 987d1130e0693db23031002319c8cc48f6006b5501821810675ede0f357af61b Resolve select_program against JSON registration, launch the runner and write its framed request.
+// verus-boundary 6b72a31b8c41c9b803b01dc8e2772b13c55d074d5d4ef02f282d0a1c15e82d42 Resolve select_program against JSON registration, launch the runner and write its framed request.
 pub(crate) fn run(
     req: &Request,
     config: &Value,
@@ -170,17 +170,28 @@ pub(crate) fn run(
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .ok_or("invalid protocol output bound")?;
-    let environment: std::collections::BTreeMap<String, String> =
+    let mut environment: std::collections::BTreeMap<String, String> =
         serde_json::from_value(req.observations["environment"]["effective"].clone())
             .map_err(|e| e.to_string())?;
     let timeout = config["protocol"]["timeout_seconds"]
         .as_u64()
         .ok_or("invalid protocol timeout")?;
+    let bytes = serde_json::to_vec(query).map_err(|e| e.to_string())?;
+    let exchange = chrono_bulk::Exchange::new(
+        command,
+        &bytes,
+        67_108_864,
+        limit as u64,
+        chrono_bulk::MAX_BYTES,
+        chrono_bulk::MAX_BYTES,
+    )?;
+    exchange.configure(&mut environment);
     let mut header = json!({"program":program,"args":[command],"env":environment,"timeout_seconds":timeout,"output_limit_bytes":limit});
     if let Some(digest) = digest {
         header["expected_sha256"] = json!(digest);
     }
     let mut child = Command::new(req.runner_path()?)
+        .env_remove(chrono_bulk::ENV)
         .arg("run-command-v1")
         .current_dir(&req.candidate.root)
         .stdin(Stdio::piped())
@@ -192,11 +203,13 @@ pub(crate) fn run(
     let written = (|| -> Result<(), String> {
         serde_json::to_writer(&mut input, &header).map_err(|e| e.to_string())?;
         input.write_all(b"\n").map_err(|e| e.to_string())?;
-        serde_json::to_writer(&mut input, query).map_err(|e| e.to_string())
+        input
+            .write_all(exchange.input(&bytes))
+            .map_err(|e| e.to_string())
     })();
     drop(input);
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    decode_query_result(&name, command, limit, written, output)
+    exchange.finish(decode_query_result(&name, command, limit, written, output)?)
 }
 
 /// Decode the runner's outer status and its complete delegated command result.

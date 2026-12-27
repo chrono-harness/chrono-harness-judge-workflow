@@ -3,6 +3,19 @@
   "repository": "chrono-harness/chrono-harness-judge-workflow",
   "requirements": [
     {
+      "id": "judge-workflow/bulk-queries",
+      "title": "按调用核验批量查询的请求和响应",
+      "behavior": "Workflow 可用核验文件接收准备好的判定请求，并交接双端登记、计划和回执。Git 事实会话仍按原次序应答。 请求和响应各自按编码后的长度选择通道。达到 64 MiB 或超出更小的管道预算时，使用调用方通过 CHRONO_BULK_V1 指定的私有目录。解码前核对操作、长度、文件身份与 SHA-256。进程成功后才接受响应文件，保留业务检查，失败时不重跑命令。",
+      "acceptance": [
+        "同一原件经管道和文件得到相同内容和判定。",
+        "拒绝错误的回执或多余字节，保留进程原始失败。"
+      ],
+      "requires": [],
+      "evidence": [
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/261"
+      ]
+    },
+    {
       "id": "judge-workflow/branch-age-boundary",
       "title": "接纳正好等于阈值的分支",
       "behavior": "新鲜度比较使用严格超限条件，并独立核对其他集成及来源义务。",

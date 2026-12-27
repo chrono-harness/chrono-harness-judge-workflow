@@ -8,7 +8,25 @@ use std::{
     process,
 };
 
+fn query_frame(input: &mut impl BufRead) -> (Value, Value) {
+    let mut line = String::new();
+    input.read_line(&mut line).unwrap();
+    let mut header: Value = serde_json::from_str(&line).unwrap();
+    let env = header["env"].as_object_mut().unwrap();
+    let offer = env.remove(chrono_bulk::ENV).unwrap();
+    let peer = chrono_bulk::Receiver::parse(
+        header["args"][0].as_str().unwrap(),
+        offer.as_str().unwrap(),
+        65536,
+        65536,
+    )
+    .unwrap();
+    let bytes = peer.read(input).unwrap();
+    (header, serde_json::from_slice(&bytes).unwrap())
+}
+
 fn main() {
+    assert!(env::var_os(chrono_bulk::ENV).is_none());
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("judge-command-v1")) {
         use std::{io::Read, os::unix::ffi::OsStrExt};
         let args: Vec<_> = env::args_os().skip(1).collect();
@@ -53,14 +71,12 @@ fn main() {
         panic!("{args:?}")
     };
     if operation == "run-command-v1" {
-        let mut header = String::new();
-        input.read_line(&mut header).unwrap();
+        let (header, request) = query_frame(&mut input);
         assert_eq!(
-            serde_json::from_str::<Value>(&header).unwrap(),
+            header,
             json!({"program":"registration-fixture","args":["workflow-views-v1"],"env":{"KEY":"value"},
                 "timeout_seconds":10,"output_limit_bytes":65536})
         );
-        let request: Value = serde_json::from_reader(input).unwrap();
         assert_eq!(request["request"]["request_id"], "w");
         assert_eq!(request["replay"], false);
         assert_eq!(
@@ -136,10 +152,7 @@ fn delivery(operation: &str, case: &str) {
     assert_eq!(request["candidate"]["root"], json!(root));
     let mut input = io::stdin().lock();
     if operation == "run-command-v1" {
-        let mut header = String::new();
-        input.read_line(&mut header).unwrap();
-        let header: Value = serde_json::from_str(&header).unwrap();
-        let q: Value = serde_json::from_reader(input).unwrap();
+        let (header, q) = query_frame(&mut input);
         let command = header["args"][0].as_str().unwrap();
         let program = match command {
             "workflow-views-v1" => "registration",

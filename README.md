@@ -5,6 +5,8 @@
 Workflow checks branch freshness, integration evidence and retirement conditions. It decides whether a candidate can proceed and verifies delivery against the actual inputs.
 
 <a id="检查本地分支上下文的有效期"></a>
+Workflow can receive the prepared evaluation and exchange the two registry snapshots, plans and receipts through verified files. Git fact sessions retain their ordered replies. Both directions select the file channel independently at 64 MiB or above a smaller pipe budget. The caller supplies a private directory in `CHRONO_BULK_V1`. Check the operation, length, file identity and SHA-256 before decoding. Only a successful process can return a file. Keep existing validation and never rerun a failed command to switch channels.
+
 ## Check a branch observation
 
 After [setup](.chrono-harness/USAGE.md), run the standalone query from the repository root. It compares the supplied UTC times and needs no runner.
