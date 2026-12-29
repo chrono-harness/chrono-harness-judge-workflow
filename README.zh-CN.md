@@ -25,18 +25,20 @@ JSON
 ## 恢复被拒绝的候选
 
 - `E_BRANCH_CONTEXT` 提示核对 UTC 字段、顺序、阈值和来源。保留原始事件和检测报告。
-- `E_BRANCH_STALE` 表示超限。保全改动后按本仓规则从最新 `dev` 重建并复验。阈值为 3 个提交和 24 小时时，恰好等于上限可通过新鲜度检查。落后 4 个提交或年龄达到 25 小时均会被拒绝。
+- 功能分支触发 `E_BRANCH_STALE` 时，保全改动后按本仓规则从最新 `dev` 重建并复验。功能分支的阈值为 3 个提交和 24 小时时，恰好等于上限可通过新鲜度检查。落后 4 个提交或年龄达到 25 小时均会被拒绝。集成分支的检查记录过期时，重新执行检查。
 - 遇到 `E_INTEGRATION_REQUIRED` 时补齐集成记录。遇到 `E_INTEGRATION_MISMATCH` 时逐项对照基线、最终树、登记摘要、工具、执行与测试结果，复验受影响输入。
 
 ## 分支来源如何影响判定
 
 选择 CI 的 `full_contexts.worktree_origin.source = "github-branch-publication"` 时，宿主在 GitHub 生成的 PR 合并提交上执行集成检查。判官从原始事件和检测报告核对投稿仓库、分支、目标、运行和合并提交的两个父节点。输出保留实际投稿分支，并以 `branch.source = "github-branch-publication"` 标识该次检查。普通本地检出使用宿主登记的工作分支角色。两种来源都执行宿主登记的新鲜度与集成测试检查。
 
-除 `target_branch` 外，集成目标名称须在 `integration_prefix` 后带非空后缀。PR 和推送分别在原生 v2 CI 配置的 `collection.pull_request_branches` 和 `collection.push_branches` 中登记完整名称。检测器与准备报告的摘要须同时匹配固定候选提交中的配置原文。功能分支的 PR 仍须提供原始发布与合并证据。按单元执行时，只有全局收集才能完成集成验收。
+除 `target_branch` 外，集成目标名称须在 `integration_prefix` 后带非空后缀。PR 和推送分别在原生 v2 CI 配置的 `collection.pull_request_branches` 和 `collection.push_branches` 中登记完整名称。要覆盖 `integration/release/next` 等所有合法分支，将工作流前缀设为 `integration/`，并在两个列表中都登记 `integration/**`。仅在推送列表登记该模式不能启用集成目标。检测器与准备报告的摘要须同时匹配固定候选提交中的配置原文。功能分支的 PR 仍须提供原始发布与合并证据。按单元执行时，只有全局收集才能完成集成验收。
+
+当 `run_kind=integration` 且来源为本地工作树或已核验的同仓 PR 时，登记前缀 `integration/` 下的集成分支可以超过功能分支的年龄和落后数阈值。源分支必须不同于 `target_branch`，且不能同时匹配功能分支前缀。判官仍记录年龄和落后数并核对祖先。功能分支的 PR 和外仓贡献仍受两项阈值约束。复用检查结果时，`max_age_hours` 限制从原始 `observed_at` 起经过的时间。调用 `check-observation-age` 时提供 `context.branch_ref`、`context.run_kind`、工作流的两个前缀和 `target_branch`。复查缓存时，在 `context` 和 `workflow` 同级提供十进制字符串 `current_observation.unix_timestamp_nanos`。省略当前时间时只判定原始观察。
 
 目标分支的原生推送按实际 before/after 执行代码检查。判官核对仓库、目标、检测报告和摘要绑定的上下文，再使用本轮的执行、测试、成本和过渡证据。全局结果为 `push_delta`，单元只贡献结果。原生证据缺失或冲突时拒绝推送上下文。
 
-选择支持 `github-fixed-head-publication` 的 [CI 检测器](https://github.com/chrono-harness/chrono-harness-ci/issues/388) 后，同仓 PR 在原目标和分叉点均等于受检基线时，可用检测记录中该 head 的推送时间计龄。判官核对活动、提交与时间顺序，输出保留 `branch_started_at` 和 `head_publication`。例如分支已发布 44 小时，最新提交推送仅 7 秒，年龄即 7 秒。超过宿主时限仍会被拒绝。缺少该推送记录时仍用分支创建时间。
+选择支持 `github-fixed-head-publication` 的 [CI 检测器](https://github.com/chrono-harness/chrono-harness-ci/issues/388) 后，同仓 PR 在原目标和分叉点均等于受检基线时，可用检测记录中该 head 的推送时间计龄。判官核对活动、提交与时间顺序，输出保留 `branch_started_at` 和 `head_publication`。例如功能分支已发布 44 小时，最新提交推送仅 7 秒，年龄即 7 秒。超过宿主时限仍会被拒绝。缺少该推送记录时仍用分支创建时间。
 
 ## 工具与证据
 

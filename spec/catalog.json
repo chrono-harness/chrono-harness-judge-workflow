@@ -34,9 +34,11 @@
     {
       "id": "judge-workflow/branch-age-exceeded",
       "title": "Reject branches beyond host thresholds",
-      "behavior": "Apply freshness limits to local worktrees and PRs seeking admission. Evaluate target branch pushes using the changes that actually landed.",
+      "behavior": "Apply source-specific freshness limits to local worktrees and PRs seeking admission. Evaluate target branch pushes using the changes that actually landed.",
       "acceptance": [
-        "Being 4 commits behind or 25 hours old returns E_BRANCH_STALE. Rebuild from the latest dev and recheck under this host policy.",
+        "For features and forks, being 4 commits behind or 25 hours old returns E_BRANCH_STALE. Rebuild from the latest dev and recheck under this host policy.",
+        "A local or verified same-repository integration run from a concrete, unambiguous source under the registered integration/ prefix, distinct from target_branch, retains age and distance observations without the feature caps. Require valid UTC times, complete ancestry and all integration evidence. At reuse, expire the original observation after max_age_hours, including on certificate delivery.",
+        "For secondary targets, accept an exact event-list member under integration_prefix or a concrete integration/ name when the prefix is integration/ and the v2 provider collection lists integration/** for both PRs and pushes. Require both original provider digests to match the candidate.",
         "For native target pushes, read the digest-bound report and GitHub event from registered CI preparation. Accept run_kind=push only for a noninitial event with matching repository, target ref, before/after, detection report and v2 context.",
         "For verified GitHub publication, count baseline commits missing from the candidate. Return 0 when the fixed PR merge contains the whole baseline. Always include the fork point in merge-base and shallow-history checks.",
         "When using fixed-commit publication provenance, count age from an independent push only in the same repository when both original target and fork point equal the checked PR base, the detection digest binds the head and the push occurred between branch creation and PR observation. Preserve creation time. Reject conflicting activity. Without fresh evidence, count from creation.",
@@ -50,7 +52,8 @@
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162761854",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/108",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/120",
-        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188"
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/268"
       ]
     },
     {
@@ -58,7 +61,7 @@
       "title": "Verify branch and integration delivery evidence",
       "behavior": "Evaluate the candidate against the host’s registered target branch, stability paths and freshness policy. When integration is required, check the actual integration_run baseline, candidate tree, registry digest, executables and test results.",
       "acceptance": [
-        "Return E_INTEGRATION_REQUIRED for missing integration evidence, E_INTEGRATION_MISMATCH for incorrect bindings and E_BRANCH_STALE for exceeding registered age or commit limits.",
+        "Return E_INTEGRATION_REQUIRED for missing integration evidence, E_INTEGRATION_MISMATCH for incorrect bindings and E_BRANCH_STALE for exceeding applicable registered age or commit limits.",
         "Use explicit thresholds and fixed observations to decide whether to recheck. Preserve candidate identity during PR and asynchronous checks. Unrelated work proceeds along its own dependencies.",
         "With GitHub branch publication as the source, derive ordinary contribution integration identity from original detection and both parents of the fixed PR. Fail on differences between provenance and originals."
       ],

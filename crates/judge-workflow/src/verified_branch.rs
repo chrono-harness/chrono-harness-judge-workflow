@@ -322,13 +322,27 @@ pub fn provider_input<'a>(
         && context_field_matches(option, "--config") && !repeated { path } else { None }
 }
 
-pub fn provider_lists(schema: Option<&str>, collection: Option<&str>, member: bool)
+/// GitHub event refs must describe concrete branches, never provider glob syntax.
+pub fn concrete_branch(empty_component: bool, dot_component: bool,
+    lock_component: bool, dot_end: bool, double_dot: bool, reflog: bool, forbidden: bool)
+    -> (valid: bool)
+    ensures valid == (!empty_component && !dot_component
+        && !lock_component && !dot_end && !double_dot && !reflog && !forbidden),
+{
+    !empty_component && !dot_component
+        && !lock_component && !dot_end && !double_dot && !reflog && !forbidden
+}
+
+pub fn provider_lists(schema: Option<&str>, collection: Option<&str>, member: bool,
+    prefix: &str, concrete: bool, pushes: bool, pulls: bool)
     -> (listed: bool)
     ensures listed == (same_field(schema, "chrono-github-units/v2")
-        && same_field(collection, "chrono-github-ci/v4") && member),
+        && same_field(collection, "chrono-github-ci/v4")
+        && concrete && (member || (prefix@ == "integration/"@ && pushes && pulls))),
 {
     context_field_matches(schema, "chrono-github-units/v2")
-        && context_field_matches(collection, "chrono-github-ci/v4") && member
+        && context_field_matches(collection, "chrono-github-ci/v4")
+        && concrete && (member || (prefix == "integration/" && pushes && pulls))
 }
 
 /// Secondary targets require both the candidate's fixed provider and its detector.
@@ -483,6 +497,40 @@ pub fn integration_source(feature: bool, integration: bool, target: bool,
     if publication_declared != native_publication { None }
     else if native_publication { Some(SourceKind::Integration) }
     else { select_source_kind(feature, integration, target) }
+}
+
+/// PR round kind alone does not establish the source branch's lifetime.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub enum Lifetime { Contribution, LongLived }
+
+pub fn lifetime(kind: Option<&str>, feature: bool, namespace: bool, target: bool,
+    declared: bool, published: bool, same_repo: bool, concrete: bool) -> (scope: Lifetime)
+    ensures (scope is LongLived) == (same_field(kind, "integration")
+        && source_kind(feature, namespace, target) == Some(SourceKind::Integration)
+        && concrete && declared == published && (published ==> same_repo)),
+{
+    if context_field_matches(kind, "integration")
+        && matches!(select_source_kind(feature, namespace, target), Some(SourceKind::Integration))
+        && concrete && declared == published && (!published || same_repo) {
+        Lifetime::LongLived
+    } else {
+        Lifetime::Contribution
+    }
+}
+
+pub fn freshness_age(scope: Lifetime, branch_ns: u64, observation_ns: u64) -> (age: u64)
+    ensures age == if scope is LongLived { observation_ns } else { branch_ns },
+{
+    match scope {
+        Lifetime::Contribution => branch_ns,
+        Lifetime::LongLived => observation_ns,
+    }
+}
+
+pub fn distance_allowed(scope: Lifetime, behind: usize, max_behind: usize) -> (ok: bool)
+    ensures ok == (scope is LongLived || behind <= max_behind),
+{
+    matches!(scope, Lifetime::LongLived) || commit_count_within_limit(behind, max_behind)
 }
 
 /// A branch is fresh with respect to the registered commit-count limit when

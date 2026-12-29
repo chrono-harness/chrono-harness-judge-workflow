@@ -34,9 +34,11 @@
     {
       "id": "judge-workflow/branch-age-exceeded",
       "title": "拒绝超过宿主阈值的分支",
-      "behavior": "对仍在申请准入的本地工作树和 PR 应用宿主的新鲜度阈值。目标分支推送按已发生的代码变化检查。",
+      "behavior": "按源分支身份对申请准入的本地工作树和 PR 应用宿主的新鲜度阈值。目标分支推送按已发生的代码变化检查。",
       "acceptance": [
-        "落后 4 个提交或年龄 25 小时均返回 E_BRANCH_STALE，按该宿主规则从最新 dev 重建并复验。",
+        "功能分支或外仓来源落后 4 个提交或年龄 25 小时均返回 E_BRANCH_STALE，按该宿主规则从最新 dev 重建并复验。",
+        "本地或已核验同仓集成轮的源分支在登记的 integration/ 前缀下、名称合法、角色唯一且不同于 target_branch 时，保留年龄与落后数记录，免于功能分支的两项阈值。要求 UTC 时间有效、祖先完整且具有全部集成证据。复用检查结果和交付证书时，原始观察超过 max_age_hours 即过期。",
+        "附加目标须在 integration_prefix 下并与对应事件列表的名称精确相符，或在前缀为 integration/ 且 v2 配置的两个事件列表均含 integration/** 时匹配该前缀下的合法分支。两份原始配置摘要均须匹配当前候选。",
         "原生目标分支推送从已登记的 CI 准备程序读取摘要绑定的报告和 GitHub 事件。只有仓库、目标 ref、非初始事件、before/after、检测报告及 v2 上下文一致时，才接纳 run_kind=push。",
         "已核验的 GitHub 发布以候选尚未包含的基线提交数判断落后。固定 PR 合并树含有整个基线时返回 0。分叉点始终参加共同祖先与浅历史检查。",
         "选择固定提交发布来源时，只有同仓、原目标与分叉点均等于受检 PR 基线、检测摘要绑定该 head 的独立推送活动且时间在分支创建与 PR 观察之间，才按该次推送计龄。分支创建记录保持原值。活动冲突则拒绝。没有新活动证据时仍按创建计龄。",
@@ -50,7 +52,8 @@
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/13#issuecomment-7162761854",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/108",
         "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/120",
-        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188"
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/188",
+        "https://github.com/chrono-harness/chrono-harness-judge-workflow/issues/268"
       ]
     },
     {
@@ -58,7 +61,7 @@
       "title": "验证工作分支和集成交付证据",
       "behavior": "使用宿主登记的目标分支、稳定性路径和新鲜度政策判断本次候选。须集成时，核对实际 integration_run 的基线、候选树、登记摘要、执行物及测试结果。",
       "acceptance": [
-        "缺少集成证据返回 E_INTEGRATION_REQUIRED，绑定不符返回 E_INTEGRATION_MISMATCH，超过已登记年龄或提交阈值时报 E_BRANCH_STALE。",
+        "缺少集成证据返回 E_INTEGRATION_REQUIRED，绑定不符返回 E_INTEGRATION_MISMATCH，超过适用的登记年龄或提交阈值时报 E_BRANCH_STALE。",
         "根据宿主显式阈值和固定观察决定是否需重新验证。PR 和异步检查期间维护候选身份；无关工作继续按各自依赖交付。",
         "选择 GitHub 分支发布来源时，普通投稿的集成身份取自固定 PR 的原始检测和双亲提交。来源和原件不匹配时失败。"
       ],

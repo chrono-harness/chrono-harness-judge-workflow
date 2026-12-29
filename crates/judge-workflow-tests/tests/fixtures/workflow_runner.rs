@@ -319,6 +319,12 @@ fn delivery(operation: &str, case: &str) {
                     fixture["parents"].clone()
                 }
                 Some("reachable-difference-count") => {
+                    if case == "branch-lag" && q["include"] == "old" && q["exclude"] == "fork" {
+                        trace("old:fork");
+                        println!("{}", json!({"Ok":4}));
+                        io::stdout().flush().unwrap();
+                        continue;
+                    }
                     if case == "history" || fixture.get("parents").is_some() {
                         trace(&format!(
                             "{}:{}",
