@@ -16,7 +16,7 @@ pub fn required_text(value: Option<&str>) -> (field: Option<&str>)
 #[cfg(not(verus_keep_ghost))]
 use crate::facts;
 #[cfg(not(verus_keep_ghost))]
-use crate::verified_branch::{self, ObservationFailure, SourceKind};
+use crate::verified_branch::{self, Lifetime, ObservationFailure, SourceKind};
 #[cfg(not(verus_keep_ghost))]
 use serde_json::{Value, json};
 #[cfg(not(verus_keep_ghost))]
@@ -61,13 +61,13 @@ impl From<String> for AgeFailure {
     }
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 2ecaaa872844247337fd3a5835331411c8c3738aa92fa0bfb2f27431bc32d808 Parse the original observation timestamp and pass it to the native duration adapter.
+// verus-boundary e5a433d59fba1f3ea633de3ac8a1c3381ab7c913f0ee8caadf23cb1a1cbdff3c Parse the original observation timestamp and pass it to the native duration adapter.
 fn observed_age(ctx: &Value, w: &Value) -> Result<time::Duration, AgeFailure> {
-    age_at(ctx, w, moment(ctx, "observed_at")?, None)
+    NativeRound::default().age_at(ctx, w, None)
 }
 /// Check the local context producer's original timestamps with the same policy as the judge.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 525c2f1bdcd6bf353168dc2eb1708068733653167965e1672813c04797bc50b9 Decode the observation stream and serialize the proved observation_exit with its diagnostic.
+// verus-boundary b22de1abef5c9d4144b1792f52368ca8b21966c4f6fc0562f4e886d233defd73 Decode the observation stream and serialize the proved observation_exit with its diagnostic.
 pub fn check_observation_age(input: impl std::io::Read) -> Result<(), (u8, String)> {
     let request: Value = serde_json::from_reader(input).map_err(|error| {
         (
@@ -75,7 +75,12 @@ pub fn check_observation_age(input: impl std::io::Read) -> Result<(), (u8, Strin
             format!("E_BRANCH_CONTEXT: invalid observation request: {error}"),
         )
     })?;
-    observed_age(&request["context"], &request["workflow"])
+    NativeRound::default()
+        .age_at(
+            &request["context"],
+            &request["workflow"],
+            request.get("current_observation"),
+        )
         .map(|_| ())
         .map_err(|failure| {
             (
@@ -96,13 +101,12 @@ pub fn current_observation_age(
 }
 #[cfg(not(verus_keep_ghost))]
 impl NativeRound {
-    // verus-boundary a7ca29e250b40079c494e47137b5f3aa964c6259caf73a592c06e70f897c0718 Convert the JSON observation to time::OffsetDateTime and pass the retained head clock.
+    // verus-boundary 31274add48959fe45477577d1f4ccd5d8fc4d66bc8e3d587becbfa8593fdc1f6 Convert the JSON observation to time::OffsetDateTime and pass the retained head clock.
     pub fn age(&self, ctx: &Value, w: &Value) -> Result<time::Duration, String> {
-        age_at(ctx, w, moment(ctx, "observed_at")?, self.head_time)
-            .map_err(|failure| failure.message)
+        self.age_at(ctx, w, None).map_err(|failure| failure.message)
     }
 
-    // verus-boundary 4e6fd806aea04876b49dc91414b112a0c66a4c86e700721870814fe485ff81a5 Compare the original JSON publications and parse the timestamp after producer_consistent.
+    // verus-boundary d07ecbd19829615c716bc976ea6bd5148b8d2d752794fe0bf3c7ed12c756610b Compare the original JSON publications and parse the timestamp after producer_consistent.
     pub(crate) fn from_producer(branch: &Value, ctx: &Value) -> Result<Self, String> {
         let published = branch["source"] == "github-branch-publication";
         let push = branch.get("head_publication");
@@ -117,71 +121,124 @@ impl NativeRound {
             published,
             push_target: None,
             head_time: push.map(|v| moment(v, "published_at")).transpose()?,
+            produced: Some(moment(ctx, "observed_at")?),
         })
     }
 
-    // verus-boundary 1440b39df17a424cc3f9b1fce8c9c515c9e989a581315f51d7ebdd741d9a82d9 Convert decimal nanoseconds through time and query current_observation_allowed before duration conversion.
+    // verus-boundary c5e31366e960046a49df82fc4ece1679aaa2c6695430c53131156f9f59ec8a9b Convert decimal nanoseconds through time and query current_observation_allowed before duration conversion.
     pub(crate) fn current_age(
         &self,
         ctx: &Value,
         w: &Value,
         observation: &Value,
     ) -> Result<time::Duration, String> {
-        let nanos = observation["unix_timestamp_nanos"]
-            .as_str()
-            .ok_or("E_BRANCH_CONTEXT: current observation missing")?
-            .parse()
-            .map_err(|_| "E_BRANCH_CONTEXT: invalid current observation")?;
-        let current =
-            OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|e| e.to_string())?;
-        let original = moment(ctx, "observed_at")?;
-        if !verified_branch::current_observation_allowed(nanos, original.unix_timestamp_nanos()) {
-            return Err(
-                "E_BRANCH_CONTEXT: current observation precedes original production".into(),
-            );
-        }
-        age_at(ctx, w, current, self.head_time).map_err(|failure| failure.message)
+        self.age_at(ctx, w, Some(observation))
+            .map_err(|failure| failure.message)
     }
-}
-#[cfg(not(verus_keep_ghost))]
-// verus-boundary 557f3d70333d809e089e007644890ae5e76dca6441d41acdf7c301a4f2828728 Normalize the time duration and JSON hour threshold into nanoseconds for checked_age_ns and assess_age.
-fn age_at(
-    ctx: &Value,
-    w: &Value,
-    observed: OffsetDateTime,
-    head_time: Option<OffsetDateTime>,
-) -> Result<time::Duration, AgeFailure> {
-    let age = observed
-        - match head_time {
+    // verus-boundary 220d7bceafbf8457c97331fb98649233938068bbef96cf68f9c6ac3a7e7f6e76 Normalize the time duration, immutable production time and JSON threshold into nanoseconds for freshness_age and assess_age.
+    fn age_at(
+        &self,
+        ctx: &Value,
+        w: &Value,
+        observation: Option<&Value>,
+    ) -> Result<time::Duration, AgeFailure> {
+        let observed = moment(ctx, "observed_at")?;
+        let original = self.produced.unwrap_or(observed);
+        let observed = match observation {
+            Some(now) => {
+                let nanos = now["unix_timestamp_nanos"]
+                    .as_str()
+                    .ok_or_else(|| "E_BRANCH_CONTEXT: current observation missing".to_string())?
+                    .parse()
+                    .map_err(|_| "E_BRANCH_CONTEXT: invalid current observation".to_string())?;
+                if !verified_branch::current_observation_allowed(
+                    nanos,
+                    original.unix_timestamp_nanos(),
+                ) {
+                    return Err(
+                        "E_BRANCH_CONTEXT: current observation precedes original production"
+                            .to_string()
+                            .into(),
+                    );
+                }
+                OffsetDateTime::from_unix_timestamp_nanos(nanos).map_err(|e| e.to_string())?
+            }
+            None => observed,
+        };
+        let start = match self.head_time {
             Some(time) => time,
             None => moment(ctx, "branch_started_at")?,
         };
-    let age_ns = verified_branch::checked_age_ns(age.whole_nanoseconds()).map_err(|reason| {
-        match reason {
-            verified_branch::AgeError::Negative => "E_BRANCH_CONTEXT: negative age",
-            verified_branch::AgeError::OutOfRange => {
-                "E_BRANCH_CONTEXT: age exceeds supported range"
-            }
-        }
-        .to_string()
-    })?;
-    let hours = w["staleness"]["max_age_hours"]
-        .as_f64()
-        .filter(|v| v.is_finite() && *v >= 0.0)
-        .ok_or_else(|| "E_BRANCH_CONTEXT: invalid age threshold".to_string())?;
-    let threshold_ns = hours * 3_600_000_000_000.0;
-    // The JSON number is an external input. Normalize it once at the adapter
-    // boundary; the admission decision itself is the proved Verus predicate.
-    let max_age_ns = if threshold_ns >= u64::MAX as f64 {
-        u64::MAX
-    } else {
-        threshold_ns as u64
-    };
-    verified_branch::assess_age(age_ns, max_age_ns).map_err(|reason| AgeFailure {
-        reason,
-        message: format!("E_BRANCH_STALE: age_ns={}", age_ns),
-    })?;
-    Ok(age)
+        let age = observed - start;
+        let checked = |duration: time::Duration| {
+            verified_branch::checked_age_ns(duration.whole_nanoseconds()).map_err(|reason| {
+                match reason {
+                    verified_branch::AgeError::Negative => "E_BRANCH_CONTEXT: negative age",
+                    verified_branch::AgeError::OutOfRange => {
+                        "E_BRANCH_CONTEXT: age exceeds supported range"
+                    }
+                }
+                .to_string()
+            })
+        };
+        checked(original - start)?;
+        let age_ns = verified_branch::freshness_age(
+            self.lifetime(ctx, w),
+            checked(age)?,
+            checked(observed - original)?,
+        );
+        let hours = w["staleness"]["max_age_hours"]
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .ok_or_else(|| "E_BRANCH_CONTEXT: invalid age threshold".to_string())?;
+        let threshold_ns = hours * 3_600_000_000_000.0;
+        // The JSON number is an external input. Normalize it once at the adapter
+        // boundary; the admission decision itself is the proved Verus predicate.
+        let max_age_ns = if threshold_ns >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            threshold_ns as u64
+        };
+        verified_branch::assess_age(age_ns, max_age_ns).map_err(|reason| AgeFailure {
+            reason,
+            message: format!("E_BRANCH_STALE: age_ns={}", age_ns),
+        })?;
+        Ok(age)
+    }
+
+    // verus-boundary 2eae083d1730c54c5dcc2cf83b816a8741d3ae20ecea8183de227efd5e1d0785 Decode source, prefix, target and verified publication facts for lifetime. Missing feature and target fields are ambiguous.
+    fn lifetime(&self, ctx: &Value, w: &Value) -> Lifetime {
+        let source = ctx["branch_ref"].as_str().unwrap_or_default();
+        let publication = &ctx["github_branch_publication"];
+        verified_branch::lifetime(
+            ctx["run_kind"].as_str(),
+            source.starts_with(w["feature_prefix"].as_str().unwrap_or_default()),
+            w["integration_prefix"] == "integration/" && source.starts_with("integration/"),
+            required_text(w["target_branch"].as_str()).unwrap_or(source) == source,
+            ctx.get("github_branch_publication").is_some(),
+            self.published,
+            verified_branch::required_field_matches(
+                publication["repository"].as_str(),
+                publication["target_repository"].as_str(),
+            ),
+            concrete_branch(source),
+        )
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+// verus-boundary 155ea6660cf282aed18cf4ed96d1f2bdf2c642518dace9b2e0e9d53da2d687ab Supply Unicode string component, substring and character observations for concrete_branch.
+fn concrete_branch(name: &str) -> bool {
+    verified_branch::concrete_branch(
+        name.split('/').any(str::is_empty),
+        name.split('/').any(|part| part.starts_with('.')),
+        name.split('/').any(|part| part.ends_with(".lock")),
+        name.ends_with('.'),
+        name.contains(".."),
+        name.contains("@{"),
+        name.contains([' ', '~', '^', ':', '?', '*', '[', '\\'])
+            || name.bytes().any(|b| b.is_ascii_control()),
+    )
 }
 /// Bind a target push to the current check's retained GitHub event and CI report.
 #[cfg(not(verus_keep_ghost))]
@@ -244,6 +301,9 @@ pub struct NativeRound {
     pub(crate) push_target: Option<String>,
     published: bool,
     head_time: Option<OffsetDateTime>,
+    // The delivery adapter advances observed_at to the consumer clock.
+    // Keep the original production time fixed for the freshness decision.
+    produced: Option<OffsetDateTime>,
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -389,7 +449,7 @@ fn same_native_run(run: &Value, detection: &Value) -> bool {
 
 /// Select a target from the original event and the provider used by both CI stages.
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary 692f002198b73555f2d13b1994221804f8172af133b9032ed3c61b25386c56c4 Decode event refs and provider arguments, read the fixed bytes and supply membership and digests to the target policy.
+// verus-boundary e271e00b8ef4dd02012d33e74cfccd5a844ce90d99f3883fe972cdc4df3f6249 Decode event refs and provider arguments, read the fixed bytes and supply membership and digests to the target policy.
 pub fn registered_target<'a>(
     workflow: &'a Value,
     config: &Value,
@@ -425,12 +485,19 @@ pub fn registered_target<'a>(
         .ok_or(invalid)?;
         let (bytes, provider) = read(path)?;
         let collection = &provider["collection"];
+        let contains = |key: &str, name: &str| {
+            collection[key]
+                .as_array()
+                .is_some_and(|branches| branches.iter().any(|v| v == name))
+        };
         let listed = verified_branch::provider_lists(
             provider["schema"].as_str(),
             collection["schema"].as_str(),
-            collection[key]
-                .as_array()
-                .is_some_and(|branches| branches.iter().any(|v| v == target)),
+            contains(key, target),
+            prefix,
+            concrete_branch(target),
+            contains("push_branches", "integration/**"),
+            contains("pull_request_branches", "integration/**"),
         );
         if !verified_branch::integration_target(
             bound,
@@ -521,7 +588,7 @@ pub fn branch(root: &Path, candidate: &str, ctx: &Value, w: &Value) -> Result<Va
     result
 }
 #[cfg(not(verus_keep_ghost))]
-// verus-boundary b494e0b1d26ae92264e5acdc26ea3a756bf087761d4415f7432dacb5743325de Query Git endpoints and normalize JSON limits for integration_source, native age and commit_count_within_limit.
+// verus-boundary 00f8eef825104876db6255f14c87d1496d843a8b63642f5ae2730a51d8dd3e16 Query Git endpoints and normalize JSON limits for integration_source, native age and commit_count_within_limit.
 pub(crate) fn with_reader(
     reader: &facts::Reader,
     candidate: &str,
@@ -576,7 +643,7 @@ pub(crate) fn with_reader(
     // The JSON/floating-point threshold is an external input adapter. Once
     // validated and normalized, the admission decision is owned by Verus.
     let max_behind = count as usize;
-    if !verified_branch::commit_count_within_limit(behind, max_behind) {
+    if !verified_branch::distance_allowed(round.lifetime(ctx, w), behind, max_behind) {
         return Err(format!(
             "E_BRANCH_STALE: behind={behind}; age_ns={}",
             age.whole_nanoseconds()

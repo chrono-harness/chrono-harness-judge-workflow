@@ -786,6 +786,39 @@ mod delivery {
     }
 
     #[test]
+    fn branch_lag_is_measured_for_both_roles_and_limited_for_features() {
+        let host = Host::new("lag");
+        for (branch, target, expected) in [
+            ("integration/next", "integration", None),
+            (
+                "feature/next",
+                "delivery",
+                Some("E_BRANCH_STALE: behind=4; age_ns=60000000000"),
+            ),
+        ] {
+            let mut fixture = host.fixture("current", false, None);
+            let context = host.root.join("current");
+            let mut ctx: Value = serde_json::from_slice(&fs::read(&context).unwrap()).unwrap();
+            ctx["branch_ref"] = json!(branch);
+            ctx["run_kind"] = json!(target);
+            ctx["fork_point"] = json!("fork");
+            fs::write(context, ctx.to_string()).unwrap();
+            fixture["request"]["context"]["sha256"] = json!(digest(&ctx));
+            replace_outputs(&mut fixture, |out| {
+                out["execution_plan"]["binding"]["context"] = json!(digest(&ctx))
+            });
+            let (outputs, calls) = host.run("branch-lag", &fixture, expected);
+            assert_eq!(calls[1], "old:fork");
+            if expected.is_none() {
+                assert_eq!(outputs["workflow"]["mode"], "integration_run");
+                assert_eq!(outputs["workflow"]["branch"]["behind_commits"], 4);
+                assert_eq!(outputs["workflow"]["branch"]["age_seconds"], 60.0);
+            }
+        }
+        fs::remove_dir_all(&host.root).unwrap();
+    }
+
+    #[test]
     fn collected_certificate_replays_originals_before_accepting_delivery() {
         let host = Host::new("collected");
         let producer = host.fixture("producer", true, None);
@@ -824,6 +857,23 @@ mod delivery {
         let calls: Vec<_> = online.into_iter().chain(replay).collect();
         let (delivered, trace) = host.run("delivery", &delivery, None);
         assert_eq!(trace, calls);
+        let mut expired = delivery.clone();
+        let context = host.root.join("consumer");
+        let original = fs::read(&context).unwrap();
+        let mut late: Value = serde_json::from_slice(&original).unwrap();
+        late["branch_started_at"] = json!("2026-01-01T01:01:00Z");
+        late["observed_at"] = json!("2026-01-01T01:01:00.000000001Z");
+        fs::write(&context, late.to_string()).unwrap();
+        expired["request"]["context"]["sha256"] = json!(digest(&late));
+        replace_outputs(&mut expired, |out| {
+            out["execution_plan"]["binding"]["context"] = json!(digest(&late))
+        });
+        host.run(
+            "expired",
+            &expired,
+            Some("E_INTEGRATION_MISMATCH: E_BRANCH_STALE: age_ns=3600000000001"),
+        );
+        fs::write(&context, original).unwrap();
         let verdict = &delivered["workflow"];
         assert_eq!(verdict["mode"], "delivery");
         assert_eq!(

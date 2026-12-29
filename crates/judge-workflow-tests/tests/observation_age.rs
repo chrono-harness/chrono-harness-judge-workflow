@@ -50,6 +50,22 @@ fn fork_names_may_match_but_only_a_distinct_same_repository_event_refreshes_time
 }
 
 #[cfg_attr(not(verus_keep_ghost), test)]
+fn verified_round_kind_cannot_extend_a_contribution_lifetime() {
+    use policy::{Lifetime, distance_allowed, freshness_age, lifetime};
+    let k = Some("integration");
+    let local = lifetime(k,false,true,false,false,false,false,true);
+    let native = lifetime(k,false,true,false,true,true,true,true);
+    let fork = lifetime(k,false,true,false,true,true,false,true);
+    let feature = lifetime(k,true,false,false,true,true,true,true);
+    let forged = lifetime(k,false,true,false,true,false,true,true);
+    if !distance_allowed(local,4,3) || !distance_allowed(native,4,3)
+        || distance_allowed(fork,4,3) || distance_allowed(feature,4,3)
+        || distance_allowed(forged,4,3) { panic!(); }
+    if freshness_age(Lifetime::Contribution,25,1) != 25
+        || freshness_age(Lifetime::LongLived,25,1) != 1 { panic!(); }
+}
+
+#[cfg_attr(not(verus_keep_ghost), test)]
 fn original_event_and_ci_source_determine_the_evidence_needed() {
     use policy::{RoundSource, round_source};
     if !matches!(round_source(false, None, None, false), RoundSource::Local) { panic!(); }
@@ -124,6 +140,71 @@ fn accepts_exact_boundary_and_reports_the_original_stale_age() {
         check("2026-01-01T00:30:00.000000001Z", json!(0.5)),
         Err((1, "E_BRANCH_STALE: age_ns=1800000000001".into()))
     );
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn long_lived_sources_preserve_branch_age_but_expire_the_observation() {
+    let workflow = json!({"feature_prefix":"feature/", "integration_prefix":"integration/",
+        "target_branch":"dev","staleness":{"max_age_hours":24}});
+    let context = json!({"run_kind":"integration","branch_ref":"integration/release/next",
+        "branch_started_at":"2026-01-01T00:00:00Z","observed_at":"2026-01-02T01:00:00Z"});
+    let check = |ctx: &Value, policy: &Value| {
+        let request = json!({"context":ctx,"workflow":policy});
+        check_observation_age(serde_json::to_vec(&request).unwrap().as_slice())
+    };
+    assert_eq!(check(&context, &workflow), Ok(()));
+    let timed = |n: &str| {
+        let request = json!({"context":context,"workflow":workflow,"current_observation":{"unix_timestamp_nanos":n}});
+        check_observation_age(serde_json::to_vec(&request).unwrap().as_slice())
+    };
+    assert_eq!(timed("1767402000000000000"), Ok(()));
+    assert_eq!(timed("1767402000000000001").unwrap_err().0, 1);
+    assert_eq!(timed("1767315599999999999").unwrap_err().0, 2);
+    assert_eq!(timed("invalid").unwrap_err().0, 2);
+    let at = |n: &str| {
+        chrono_judge_workflow::current_observation_age(
+            &context,
+            &workflow,
+            &json!({"unix_timestamp_nanos":n}),
+        )
+    };
+    assert_eq!(at("1767402000000000000").unwrap().whole_hours(), 49);
+    assert_eq!(
+        at("1767402000000000001").unwrap_err(),
+        "E_BRANCH_STALE: age_ns=86400000000001"
+    );
+    for (field, value) in [
+        ("branch_ref", json!("feature/release")),
+        ("branch_ref", json!("integration/")),
+        ("branch_ref", json!("integration//other")),
+        ("branch_ref", Value::Null),
+        ("run_kind", json!("delivery")),
+        (
+            "github_branch_publication",
+            json!({"repository":"org/a","target_repository":"org/a"}),
+        ),
+    ] {
+        let mut ctx = context.clone();
+        ctx[field] = value;
+        assert_eq!(check(&ctx, &workflow).unwrap_err().0, 1, "{ctx}");
+    }
+    for (field, value) in [
+        ("target_branch", context["branch_ref"].clone()),
+        ("feature_prefix", json!("integration/")),
+        ("feature_prefix", Value::Null),
+        ("integration_prefix", json!("integration-")),
+    ] {
+        let mut policy = workflow.clone();
+        policy[field] = value;
+        assert_eq!(check(&context, &policy).unwrap_err().0, 1, "{policy}");
+    }
+    let mut invalid = context.clone();
+    invalid["observed_at"] = json!("2025-12-31T23:59:59Z");
+    assert_eq!(check(&invalid, &workflow).unwrap_err().0, 2);
+    let mut invalid = workflow.clone();
+    invalid["staleness"]["max_age_hours"] = json!(-1);
+    assert_eq!(check(&context, &invalid).unwrap_err().0, 2);
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -263,6 +344,74 @@ fn native_target_requires_the_exact_event_list_and_both_original_digests() {
             *altered.pointer_mut(field).unwrap() = json!("wrong");
             assert!(integration_target(&altered, &original, true).is_err());
         }
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+#[test]
+fn integration_namespace_requires_two_lists_and_original_provider_bytes() {
+    use sha2::{Digest, Sha256};
+    let config = json!({"canonical_check":{"inputs":{"ci":{
+        "operation":"prepare.check.ci","tool":"chrono-ci",
+        "argv":["check-inputs","--config","ci.json"]
+    }}}});
+    let workflow = json!({"target_branch":"dev","integration_prefix":"integration/"});
+    let provider = json!({"schema":"chrono-github-units/v2","collection":{
+        "schema":"chrono-github-ci/v4","push_branches":["dev","integration/**"],
+        "pull_request_branches":["dev","integration/**"]
+    }});
+    for event in ["push", "pull_request"] {
+        let check = |target: &str, doc: &Value, mismatch: Option<&str>| {
+            let payload = json!({"ref":format!("refs/heads/{target}"),"pull_request":{"base":{"ref":target}}});
+            let bytes = serde_json::to_vec(doc).unwrap();
+            let digest = hex::encode(Sha256::digest(&bytes));
+            let mut report = json!({"event":event,"provider_sha256":digest,
+                "detection":{"provider_sha256":digest}});
+            if let Some(field) = mismatch {
+                *report.pointer_mut(field).unwrap() = json!("changed");
+            }
+            let mut reads = 0;
+            let selected = chrono_judge_workflow::registered_target(
+                &workflow,
+                &config,
+                &report,
+                &payload,
+                true,
+                |path| {
+                    assert_eq!(path, "ci.json");
+                    reads += 1;
+                    Ok((bytes, doc.clone()))
+                },
+            );
+            assert!(reads <= 1);
+            selected.is_ok_and(|name| name == target)
+        };
+        let target = "integration/release/next";
+        assert!(check(target, &provider, None));
+        for field in ["/provider_sha256", "/detection/provider_sha256"] {
+            assert!(!check(target, &provider, Some(field)));
+        }
+        for name in [
+            "feature/a",
+            "integration/",
+            "integration//a",
+            "integration/a/",
+            "integration/**",
+            "integration/.hidden",
+            "integration/a.lock/b",
+            "integration/../bad",
+            "integration/a@{b",
+            "integration/a?",
+            "integration/a.",
+        ] {
+            assert!(!check(name, &provider, None), "{name}");
+        }
+        for key in ["push_branches", "pull_request_branches"] {
+            let mut wrong = provider.clone();
+            wrong["collection"][key] = json!(["**", "feature/**", "integration/*"]);
+            assert!(!check(target, &wrong, None));
+        }
+        assert!(!check(target, &provider["collection"], None));
     }
 }
 
@@ -461,6 +610,32 @@ fn published_branch_is_bound_to_the_pull_merge() {
         "E_BRANCH_STALE: age_ns=86400000000001"
     );
     let ordinary = published_round(&ctx, "ctx", "main", &report, &payload, &parents).unwrap();
+    for repository in [target, "writer/books"] {
+        let mut context = ctx.clone();
+        let mut input = report.clone();
+        let mut event = payload.clone();
+        context["branch_ref"] = json!("integration/release");
+        let publication = &mut context["github_branch_publication"];
+        publication["source_ref"] = json!("integration/release");
+        publication["repository"] = json!(repository);
+        let recorded = &mut input["detection"]["worktree_observation"]["origin"];
+        recorded["branch_ref"] = json!("integration/release");
+        recorded["publication"] = publication.clone();
+        recorded["source_context_sha256"] = json!(hex::encode(Sha256::digest(
+            serde_json::to_vec(publication).unwrap()
+        )));
+        event["pull_request"]["head"]["ref"] = json!("integration/release");
+        event["pull_request"]["head"]["repo"]["full_name"] = json!(repository);
+        let workflow = json!({"target_branch":"main","integration_prefix":"integration/",
+            "feature_prefix":"feat/","staleness":{"max_age_hours":1}});
+        let round = published_round(&context, "ctx", "main", &input, &event, &parents).unwrap();
+        let age = round.age(&context, &workflow);
+        if repository == target {
+            assert_eq!(age.unwrap().whole_hours(), 2);
+        } else {
+            assert_eq!(age.unwrap_err(), "E_BRANCH_STALE: age_ns=7200000000000");
+        }
+    }
     let extra = ["base".into(), "source".into(), "extra".into()];
     assert!(published_round(&ctx, "ctx", "main", &report, &payload, &extra).is_err());
     let mut missing = report.clone();
